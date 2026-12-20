@@ -69,7 +69,8 @@ const server = http.createServer(async (req, res) => {
       if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
       res.writeHead(200, {
         'Content-Type': TYPES[path.extname(rel)] || 'application/octet-stream',
-        'Cache-Control': /\.woff2$|three\.bundle\.js$/.test(rel) ? 'public, max-age=86400' : 'no-cache',
+        // the 3D library is only kept by the browser when asked for by version (?v=3), so a new build never meets an old copy
+        'Cache-Control': /\.woff2$/.test(rel) || (rel === 'three.bundle.js' && url.searchParams.get('v')) ? 'public, max-age=86400' : 'no-cache',
       });
       res.end(data);
     });

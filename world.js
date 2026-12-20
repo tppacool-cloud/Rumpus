@@ -1,6 +1,6 @@
 // The shared 3D kit: renderer, glow, sky, light, water, moods, textures, materials and particles.
-import * as THREE from './three.bundle.js';
-import { RoundedBoxGeometry, EffectComposer, RenderPass, UnrealBloomPass, OutputPass, ShaderPass, mergeGeometries } from './three.bundle.js';
+import * as THREE from './three.bundle.js?v=3';
+import { RoundedBoxGeometry, EffectComposer, RenderPass, UnrealBloomPass, OutputPass, ShaderPass, mergeGeometries } from './three.bundle.js?v=3';
 export { THREE, RoundedBoxGeometry, mergeGeometries };
 
 // Twelve toy-paint colours, one per player.
