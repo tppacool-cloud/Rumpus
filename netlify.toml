@@ -1,0 +1,18 @@
+# Netlify only shows the pages. The live game still runs on Render (see README, "Netlify").
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/host"
+  to = "/host.html"
+  status = 200
+
+[[redirects]]
+  from = "/play"
+  to = "/play.html"
+  status = 200
+
+[[redirects]]
+  from = "/join"
+  to = "/play.html"
+  status = 200

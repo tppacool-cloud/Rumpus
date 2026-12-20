@@ -1,0 +1,11 @@
+{
+  "name": "rumpus-party-game",
+  "version": "0.1.0",
+  "description": "RUMPUS! A 3D party minigame pack for 2 to 12 players. The TV shows the game, phones are the controllers.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": { "qrcode": "^1.5.4", "ws": "^8.18.0" }
+}

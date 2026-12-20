@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2B2140">
+<title>RUMPUS!</title>
+<style>
+@font-face { font-family: 'Lilita One'; src: url('lilita.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Nunito'; src: url('nunito.woff2') format('woff2'); font-weight: 600 900; font-display: swap; }
+:root { --ink: #2B2140; --paper: #FFFDF6; --sun: #FFC83D; --coral: #FF5A5F; --me: #3FA9F5; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: none; -webkit-touch-callout: none; }
+input, button { touch-action: manipulation; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--ink); font-family: Nunito, 'Trebuchet MS', sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; }
+.hide { display: none !important; }
+.title { font-family: 'Lilita One', Impact, sans-serif; }
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+
+/* join */
+#joinbox { margin: auto; width: min(88vw, 380px); background: var(--paper); border-radius: 28px; padding: 26px 22px; text-align: center; box-shadow: 0 8px 0 rgba(0, 0, 0, 0.3); }
+#joinbox h1 { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 46px; margin: 0 0 14px; color: var(--coral); letter-spacing: 0.03em; }
+label { display: block; font-weight: 900; font-size: 15px; text-align: left; margin: 12px 4px 5px; }
+input { width: 100%; font: 900 24px Nunito, sans-serif; color: var(--ink); background: #F1EBDB; border: 3px solid transparent; border-radius: 16px; padding: 12px 14px; outline: none; text-align: center; user-select: text; -webkit-user-select: text; }
+input:focus { border-color: var(--sun); }
+#f-code { text-transform: uppercase; letter-spacing: 0.3em; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 32px; }
+button { font: 400 26px 'Lilita One', sans-serif; color: var(--ink); background: var(--sun); border: 0; border-radius: 99px; padding: 13px 26px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25); letter-spacing: 0.03em; }
+button:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+button.small { font: 900 16px Nunito, sans-serif; background: var(--paper); padding: 10px 16px; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25); }
+#joinbox button { width: 100%; margin-top: 18px; }
+#err { color: var(--coral); font-weight: 900; min-height: 22px; margin-top: 10px; }
+
+/* controller */
+#pad { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--me); color: #fff; }
+#head .who { font-weight: 900; font-size: 20px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.2); }
+#head .score { font-family: 'Lilita One', sans-serif; font-size: 24px; background: rgba(0, 0, 0, 0.22); border-radius: 99px; padding: 2px 16px; }
+#msg { background: var(--paper); margin: 12px 12px 0; border-radius: 22px; padding: 14px 16px; text-align: center; min-height: 96px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+#msg .title { font-size: 30px; line-height: 1.05; }
+#msg .sub { font-weight: 800; font-size: 16px; line-height: 1.25; }
+#capbar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding: 12px 12px 0; }
+#zone { flex: 1; position: relative; min-height: 0; margin-top: 10px; display: flex; }
+#stickzone { flex: 1.55; position: relative; border-top: 3px dashed rgba(255, 255, 255, 0.16); border-right: 3px dashed rgba(255, 255, 255, 0.16); border-top-right-radius: 26px; }
+#stickzone .lbl, #btnzone .lbl { position: absolute; left: 0; right: 0; top: 12px; text-align: center; color: rgba(255, 255, 255, 0.45); font-weight: 900; font-size: 14px; letter-spacing: 0.08em; pointer-events: none; }
+#base { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); border: 4px solid rgba(255, 255, 255, 0.28); left: 50%; top: 55%; pointer-events: none; }
+#knob { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; left: 50%; top: 50%; border-radius: 50%; background: var(--me); box-shadow: inset 0 -7px 0 rgba(0, 0, 0, 0.22), 0 5px 0 rgba(0, 0, 0, 0.3); }
+#btnzone { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
+#abtn { width: min(30vw, 132px); height: min(30vw, 132px); border-radius: 50%; background: var(--coral); color: #fff; font: 400 24px 'Lilita One', sans-serif; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -10px 0 rgba(0, 0, 0, 0.22), 0 8px 0 rgba(0, 0, 0, 0.35); margin-top: 8%; pointer-events: none; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+#btnzone.down #abtn { transform: translateY(6px); box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.22), 0 2px 0 rgba(0, 0, 0, 0.35); }
+#stickzone.off #base, #btnzone.off #abtn { opacity: 0.22; }
+#lost { position: fixed; left: 0; right: 0; top: 0; background: var(--coral); color: #fff; font-weight: 900; text-align: center; padding: 8px; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="lost" class="hide">Reconnecting...</div>
+  <div id="joinbox">
+    <h1>RUMPUS!</h1>
+    <label for="f-code">Room code on the TV</label>
+    <input id="f-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+    <label for="f-name">Your name</label>
+    <input id="f-name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Name">
+    <button id="b-join">JOIN</button>
+    <div id="err"></div>
+  </div>
+  <div id="pad" class="hide">
+    <div id="head"><span class="who" id="who"></span><span class="score" id="score">0</span></div>
+    <div id="msg"><div class="title" id="m-title"></div><div class="sub" id="m-sub"></div></div>
+    <div id="capbar" class="hide"></div>
+    <div id="zone">
+      <div id="stickzone"><div class="lbl" id="padlbl">DRAG TO MOVE</div><div id="base"><div id="knob"></div></div></div>
+      <div id="btnzone"><div id="abtn">JUMP</div></div>
+    </div>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="net.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
