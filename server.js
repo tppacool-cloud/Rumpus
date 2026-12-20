@@ -22,7 +22,7 @@ const TYPES = {
 };
 // Only these files are served to browsers (the server's own code stays private).
 const PUBLIC = new Set(['index.html', 'host.html', 'play.html', 'config.js', 'net.js', 'sfx.js',
-  'three.bundle.js', 'world.js', 'chars.js', 'host.js', 'play.js', 'game-tiledrop.js', 'kit.js', 'games-a.js', 'games-b.js', 'games-c.js', 'lilita.woff2', 'nunito.woff2']);
+  'three.bundle.js', 'world.js', 'chars.js', 'host.js', 'play.js', 'game-tiledrop.js', 'kit.js', 'games-a.js', 'games-b.js', 'games-c.js', 'games-d.js', 'env.js', 'sets.js', 'lilita.woff2', 'nunito.woff2']);
 const ROUTES = { '/': 'index.html', '/host': 'host.html', '/play': 'play.html', '/join': 'play.html' };
 
 // Finds this computer's address on the home network (virtual adapters ranked last).

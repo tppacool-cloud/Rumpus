@@ -1,31 +1,34 @@
-// RUMPUS! on the TV: runs the whole 3D game. Phones only send a thumb pad and a button.
-import { THREE, RoundedBoxGeometry, makeRenderer, makeWorld, Fx, PALETTE, nameTag, tree, pine, lamp, bunting, crate, m, mat } from './world.js';
+// RUMPUS! on the TV: runs the whole 3D game. Phones only send their controls.
+import { THREE, RoundedBoxGeometry, makeWorld, Fx, PALETTE, nameTag, mat } from './world.js';
 import { makeChar } from './chars.js';
+import * as Sets from './sets.js';
 import TileDrop from './game-tiledrop.js';
 import SetA from './games-a.js';
 import SetB from './games-b.js';
 import SetC from './games-c.js';
+import SetD from './games-d.js';
 
-const GAMES = [TileDrop, ...SetA, ...SetB, ...SetC];
+const GAMES = [TileDrop, ...SetA, ...SetB, ...SetC, ...SetD];
 const LENGTHS = [4, 6, 8, 12, GAMES.length];
-const SPEED = Number(new URLSearchParams(location.search).get('speed')) || 1; // only for testing
+const qs = new URLSearchParams(location.search);
+const SPEED = Number(qs.get('speed')) || 1; // only for testing
 const POINTS = [100, 80, 65, 55, 45, 40, 35, 30, 25, 20, 15, 10];
 const BOT_NAMES = ['Biscuit', 'Pickle', 'Noodle', 'Mango', 'Pepper', 'Waffle', 'Peanut', 'Olive', 'Toffee', 'Sprout', 'Pumpkin', 'Cocoa'];
+const AMBIENT = { day: 'sea', morning: 'sea', sunset: 'sea', dusk: 'night', night: 'night', spooky: 'night', arctic: 'wind', winter: 'wind', lava: 'rumble', studio: 'crowd', circus: 'crowd', desk: '', desert: 'wind' };
 const $ = (id) => document.getElementById(id);
-const qs = new URLSearchParams(location.search);
-const sfx = (n) => window.Sfx && window.Sfx.play(n);
+const Sfx = window.Sfx || { play() {}, unlock() {}, ambience() {} };
+const sfx = (n, o) => Sfx.play(n, o);
 const esc = Net.esc;
 
-const renderer = makeRenderer($('gl'), qs.get('gfx'));
 const scene = new THREE.Scene();
-const world = makeWorld(scene);
-const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.6, 420);
+const world = makeWorld(scene, $('gl'), camera, qs.get('gfx'));
 const fx = new Fx(scene);
 const actors = new THREE.Group();
 scene.add(actors);
 
 // ---------- camera ----------
-const cam = { pos: new THREE.Vector3(0, 12, 24), look: new THREE.Vector3(), tp: new THREE.Vector3(0, 12, 24), tl: new THREE.Vector3(), rate: 2.2 };
+const cam = { pos: new THREE.Vector3(0, 12, 24), look: new THREE.Vector3(), tp: new THREE.Vector3(0, 12, 24), tl: new THREE.Vector3(), rate: 2.2, shake: 0 };
 function camTo(pos, look, snapFrom) {
   cam.tp.fromArray(pos); cam.tl.fromArray(look);
   if (snapFrom === true) { cam.pos.copy(cam.tp); cam.look.copy(cam.tl); }
@@ -33,7 +36,7 @@ function camTo(pos, look, snapFrom) {
 }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h, false);
+  world.resize(w, h);
   camera.aspect = w / h;
   // keep the same width in view on windows that are not 16:9
   const base = Math.tan((34 * Math.PI) / 360);
@@ -44,98 +47,71 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- the lobby island ----------
-const lobby = new THREE.Group();
-const podium = new THREE.Group();
+const lobby = new THREE.Group(), podium = new THREE.Group();
 scene.add(lobby);
-const ISLAND = 8.3; // how far a character can walk from the middle
-function disc(color, r, h, y, r2, rough) {
-  const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r2 == null ? r : r2, h, 72), mat(color, rough == null ? 0.8 : rough));
-  o.position.y = y; o.receiveShadow = true; o.castShadow = true;
-  return o;
-}
-(function buildLobby() {
-  lobby.add(disc('#8FD468', 9.4, 0.5, -0.25, 9.6));
-  lobby.add(disc('#F0D08F', 9.6, 1.5, -1.25, 9.0));
-  lobby.add(disc('#D9AE6E', 9.0, 1.6, -2.8, 7.4));
-  const foam = new THREE.Mesh(new THREE.RingGeometry(8.6, 9.6, 72), new THREE.MeshBasicMaterial({ color: '#F2FFFD', transparent: true, opacity: 0.75 }));
-  foam.rotation.x = -Math.PI / 2; foam.position.y = world.SEA_Y + 0.03; lobby.add(foam); lobby.userData.foam = foam;
-  lobby.add(disc('#FF8A5B', 4.0, 0.06, 0.03));
-  lobby.add(disc('#FFF4DE', 3.7, 0.08, 0.04));
-  lobby.add(disc('#FFC83D', 1.5, 0.1, 0.05));
-  lobby.add(disc('#FFF4DE', 1.2, 0.12, 0.06));
-  for (let i = 0; i < 12; i++) { // one painted spot per player colour
-    const a = (i / 12) * Math.PI * 2;
-    const d = disc(PALETTE[i], 0.5, 0.06, 0.03); d.castShadow = false;
-    d.position.x = Math.sin(a) * 5.6; d.position.z = Math.cos(a) * 5.6;
-    lobby.add(d);
-  }
-  // trees round the back, lamps, bunting, a pile of crates
-  [[-7.6, -3.2, 1.5, 0], [-5.6, -6.4, 1.25, 1], [-2.6, -8.2, 1.6, 0], [0.6, -8.7, 1.2, 1], [3.6, -7.9, 1.55, 0], [6.3, -5.8, 1.3, 1], [8.0, -2.6, 1.45, 0], [-8.5, 0.6, 1.1, 1], [8.6, 1.0, 1.15, 1]]
-    .forEach(([x, z, s, k]) => { const t = (k ? pine : tree)(s); t.position.set(x, 0, z); t.rotation.y = x; lobby.add(t); });
-  const posts = [[-6.6, 2.4], [-4.4, -4.9], [4.4, -4.9], [6.6, 2.4]].map(([x, z], i) => { const l = lamp(['#FFD36B', '#FF9DB0', '#9BE7FF', '#FFD36B'][i]); l.position.set(x, 0, z); lobby.add(l); return l.position; });
-  for (let i = 0; i < 3; i++) lobby.add(bunting(posts[i].clone().setY(2.75), posts[i + 1].clone().setY(2.75), i === 1 ? 15 : 10, i === 1 ? 0.9 : 0.6));
-  [[6.2, 0, -1.2, 0.95, '#E2A458'], [7.1, 0, -0.4, 0.8, '#F07C6C'], [6.5, 0.9, -1.0, 0.7, '#5BB8E8']].forEach(([x, y, z, s, c]) => { const b = crate(s, c); b.position.set(x, y + s / 2, z); b.rotation.y = x; lobby.add(b); });
-  for (let i = 0; i < 16; i++) { // flowers
-    const a = i * 2.4, d = 4.6 + (i * 37 % 40) / 10;
-    lobby.add(m('sphere', ['#FFFFFF', '#FFD84A', '#FF9DB0'][i % 3], [0.1, 0.07, 0.1], [Math.sin(a) * d, 0.06, Math.cos(a) * d]));
-  }
-  // winners' podium (only shown at the end)
-  [[0, 1.3, '#FFC83D'], [-1.6, 0.9, '#D5DCE8'], [1.6, 0.6, '#E59A5E']].forEach(([x, h, c]) => {
-    const b = new THREE.Mesh(new RoundedBoxGeometry(1.5, h, 1.5, 3, 0.12), mat(c, 0.5));
-    b.position.set(x, h / 2, 0); b.castShadow = b.receiveShadow = true; podium.add(b);
-  });
-  podium.visible = false;
-  lobby.add(podium);
-})();
-const CAM_LOBBY = { pos: [-3.1, 8.8, 17.6], look: [-3.1, 0.5, -0.2] };
+const lobbySet = Sets.lobby(lobby);
+const ISLAND = 8.4; // how far a character can walk from the middle
+[[0, 1.3, '#FFC83D'], [-1.6, 0.9, '#D5DCE8'], [1.6, 0.6, '#E59A5E']].forEach(([x, h, c]) => {
+  const b = new THREE.Mesh(new RoundedBoxGeometry(1.5, h, 1.5, 3, 0.12), mat(c, 0.35, { metalness: 0.35 }));
+  b.position.set(x, h / 2, 0); b.castShadow = b.receiveShadow = true; podium.add(b);
+});
+podium.visible = false;
+lobby.add(podium);
+const CAM_LOBBY = { pos: [-2.7, 9.4, 20.5], look: [-2.7, 0.6, -0.5] };
 const CAM_FINAL = { pos: [1.6, 5.6, 16], look: [1.6, 1.9, 0] };
-camTo(CAM_LOBBY.pos, CAM_LOBBY.look, true);
 
 // ---------- players ----------
 const players = new Map();
 let captain = null, botSeq = 0, code = '', joinBase = location.origin;
-let phase = 'lobby', pt = 0, T = 0, game = null, gameDef = null, stage = null, gi = 0, playlist = [], results = null, confettiT = 0, matchLen = 6, hudT = 0;
+let phase = 'title', pt = 0, T = 0, game = null, gameDef = null, stage = null, gameSet = null, gi = 0, playlist = [], results = null, confettiT = 0, fireT = 0, matchLen = 6, hudT = 0, busy = false;
+
+const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(20,14,40,0.55)'); gr.addColorStop(0.6, 'rgba(20,14,40,0.32)'); gr.addColorStop(1, 'rgba(20,14,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const blobGeo = new THREE.PlaneGeometry(1.25, 1.25).rotateX(-Math.PI / 2);
 
 function freeLook() {
-  const used = new Set([...players.values()].map((p) => p.idx));
+  const used = new Set(real().map((p) => p.idx));
   let i = 0;
   while (used.has(i)) i++;
   return i % 12;
 }
-function addPlayer(id, name, bot) {
-  const idx = freeLook();
+function addPlayer(id, name, bot, demo, look) {
+  const idx = look == null ? freeLook() : look;
   const ch = makeChar(idx);
   const tag = nameTag(name, PALETTE[idx]);
-  tag.position.y = 2.05;
+  tag.position.y = 2.05; tag.visible = !demo;
   ch.root.add(tag);
-  const p = { id, name, idx, bot, on: true, ch, tag, pos: ch.root.position, vel: new THREE.Vector3(), vy: 0, ground: true, input: { x: 0, y: 0, a: 0 }, prevA: 0, score: 0, alive: true, yawT: 0, mood: '', playing: false, wander: { t: 0, x: 0, z: 0 } };
+  const blob = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
+  blob.renderOrder = 2;
+  ch.root.add(blob);
+  const p = { id, name, idx, bot, demo, on: true, ch, tag, blob, pos: ch.root.position, vel: new THREE.Vector3(), vy: 0, ground: true, fy: 0, input: { x: 0, y: 0, a: 0 }, prevA: 0, score: 0, alive: true, yawT: 0, mood: '', playing: false, wander: { t: 0, x: 0, z: 0 } };
   const a = (idx / 12) * Math.PI * 2;
   p.pos.set(Math.sin(a) * 5.6, 0, Math.cos(a) * 5.6);
   p.yawT = a + Math.PI;
   actors.add(ch.root);
   players.set(id, p);
-  if (phase === 'lobby') { fx.burst(p.pos.clone().setY(0.6), [PALETTE[idx], '#FFFFFF'], 12, { speed: 2.5, up: 4 }); sfx('join'); }
-  else ch.root.visible = false; // joined mid-game: plays from the next one
+  if (phase === 'lobby') { fx.burst(p.pos.clone().setY(0.6), [PALETTE[idx], '#FFFFFF'], 14, { speed: 2.5, up: 4 }); fx.ring(p.pos.clone().setY(0.05), PALETTE[idx], 2.4, 0.5); sfx('join'); }
+  else if (phase !== 'title') ch.root.visible = false; // joined mid-game: plays from the next one
   return p;
 }
 function removePlayer(id) {
   const p = players.get(id);
   if (!p) return;
   actors.remove(p.ch.root);
-  p.tag.material.map.dispose(); p.tag.material.dispose();
+  p.tag.material.map.dispose(); p.tag.material.dispose(); p.blob.material.dispose();
   players.delete(id);
 }
+const real = () => [...players.values()].filter((p) => !p.demo);
 function addBot() {
-  if (players.size >= 12 || phase !== 'lobby') return;
-  const used = new Set([...players.values()].map((p) => p.name));
+  if (real().length >= 12 || phase !== 'lobby') return;
+  const used = new Set(real().map((p) => p.name));
   const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot';
   addPlayer('bot' + ++botSeq, name, true);
   hud(); publish();
 }
 function removeBot() {
   if (phase !== 'lobby') return;
-  const b = [...players.values()].reverse().find((p) => p.bot);
-  if (b) { removePlayer(b.id); hud(); publish(); }
+  const b = real().reverse().find((p) => p.bot);
+  if (b) { removePlayer(b.id); sfx('pop'); hud(); publish(); }
 }
 function onRoster(msg) {
   captain = msg.cap;
@@ -143,17 +119,18 @@ function onRoster(msg) {
   for (const rp of msg.players) {
     let p = players.get(rp.id);
     if (!p) {
-      if (players.size >= 12) { const b = [...players.values()].find((x) => x.bot); if (b) removePlayer(b.id); }
+      if (real().length >= 12) { const b = real().find((x) => x.bot); if (b) removePlayer(b.id); }
       p = addPlayer(rp.id, rp.name, false);
+      if (phase === 'title') p.ch.root.visible = false;
     }
     p.on = rp.on;
     if (!rp.on) { p.input.x = p.input.y = p.input.a = 0; }
   }
-  for (const p of [...players.values()]) if (!p.bot && !ids.has(p.id) && (phase === 'lobby' || !p.playing)) removePlayer(p.id);
+  for (const p of real()) if (!p.bot && !ids.has(p.id) && (phase === 'lobby' || phase === 'title' || !p.playing)) removePlayer(p.id);
   hud(); publish();
 }
 
-// Walking about on the island (lobby and the end screen).
+// Walking about on the island (title screen, lobby and the end screen).
 function roam(p, dt) {
   if (p.bot) {
     const w = p.wander;
@@ -166,13 +143,14 @@ function roam(p, dt) {
   const k = Math.min(1, (p.ground ? 12 : 3) * dt);
   p.vel.x += (p.input.x * 5 - p.vel.x) * k;
   p.vel.z += (-p.input.y * 5 - p.vel.z) * k;
-  if (p.input.a && !p.prevA && p.ground) { p.vy = 7.4; p.ground = false; sfx('jump'); }
+  if (p.input.a && !p.prevA && p.ground) { p.vy = 7.4; p.ground = false; if (!p.demo) sfx('jump'); }
   p.prevA = p.input.a;
   p.vy -= 22 * dt;
   p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt; p.pos.y += p.vy * dt;
   const d = Math.hypot(p.pos.x, p.pos.z);
   if (d > ISLAND) { p.pos.x *= ISLAND / d; p.pos.z *= ISLAND / d; }
   if (p.pos.y <= 0) { p.pos.y = 0; p.vy = 0; p.ground = true; }
+  p.fy = 0;
   if (Math.hypot(p.vel.x, p.vel.z) > 0.6) p.yawT = Math.atan2(p.vel.x, p.vel.z);
 }
 function separate(list, r) {
@@ -185,16 +163,41 @@ function separate(list, r) {
   }
 }
 
+// ---------- screen wipe between places ----------
+function wipe(fn) {
+  if (busy) return;
+  busy = true;
+  const el = $('wipe');
+  el.className = 'in'; sfx('whoosh');
+  setTimeout(() => {
+    try { fn(); } catch (e) { console.error(e); }
+    el.className = 'out'; sfx('whoosh2');
+    setTimeout(() => { el.className = ''; busy = false; }, 520);
+  }, 520);
+}
+
 // ---------- match flow ----------
 function setPhase(p) { phase = p; pt = 0; hud(); publish(); }
 
+function leaveTitle() {
+  if (phase !== 'title' || busy) return;
+  sfx('startup');
+  wipe(() => {
+    for (const p of [...players.values()]) if (p.demo) removePlayer(p.id); else p.ch.root.visible = true;
+    camTo(CAM_LOBBY.pos, CAM_LOBBY.look, true);
+    cam.rate = 2.2;
+    document.body.classList.remove('title');
+    setPhase('lobby');
+    Sfx.ambience('sea');
+  });
+}
 function startMatch(only) {
-  if (phase !== 'lobby') return;
+  if (phase !== 'lobby' || busy) return;
   if (players.size < 1) return toast('Someone needs to join first. Scan the code with a phone, or add a bot.');
   show('picker', false);
   const ok = GAMES.filter((d) => players.size >= (d.min || 1));
   if (only) playlist = [only];
-  else if (qs.get('only')) playlist = GAMES.filter((d) => qs.get('only').split(',').includes(d.id));
+  else if (qs.get('only')) playlist = qs.get('only').split(',').map((id) => GAMES.find((d) => d.id === id)).filter(Boolean);
   else if (qs.get('all')) playlist = GAMES.slice(Number(qs.get('from')) || 0);
   else {
     // a fresh random mix every match; the picks you just played come back last
@@ -202,34 +205,62 @@ function startMatch(only) {
     playlist = mix.slice(0, Math.min(matchLen, mix.length));
     lastPlayed = playlist.map((d) => d.id);
   }
+  playlist = playlist.filter((d) => players.size >= (d.min || 1));
   if (!playlist.length) return toast('That game needs at least two players.');
   gi = 0;
   for (const p of players.values()) p.score = 0;
   sfx('start');
-  beginGame();
+  wipe(beginGame);
 }
 let lastPlayed = [];
-function cycleLen() { if (phase !== 'lobby') return; matchLen = LENGTHS[(LENGTHS.indexOf(matchLen) + 1) % LENGTHS.length]; hud(); publish(); }
+function cycleLen() { if (phase !== 'lobby') return; matchLen = LENGTHS[(LENGTHS.indexOf(matchLen) + 1) % LENGTHS.length]; sfx('pop'); hud(); publish(); }
+function clearStage() {
+  if (stage) { scene.remove(stage); stage = null; }
+  if (game) { try { game.dispose(); } catch (e) { console.error(e); } game = null; }
+  gameSet = null;
+  fx.clear();
+  for (const p of players.values()) { p.pos.y = 0; p.vy = 0; p.ground = true; p.stun = 0; p.dashing = 0; p.mood = ''; p.fy = 0; p.ch.root.scale.setScalar(1); p.ch.root.rotation.set(0, 0, 0); }
+}
 function beginGame() {
+  clearStage();
   gameDef = playlist[gi];
   lobby.visible = false;
-  fx.clear();
   stage = new THREE.Group();
   scene.add(stage);
   const list = [...players.values()];
-  for (const p of list) { p.playing = true; p.alive = true; p.mood = ''; p.ch.root.visible = true; p.input.a = 0; p.stun = 0; p.dashing = 0; if (p.bot) p.input.x = p.input.y = 0; }
-  game = gameDef.create({
-    stage, players: list, fx, sfx, world, refresh() { hud(); publish(); },
-    onOut(p) {
-      p.ch.root.visible = false;
-      net.send({ t: 'to', p: p.id, m: { out: 1 } });
-      hud(); publish();
-    },
-  });
+  for (const p of list) {
+    // everyone starts each game with a clean slate, whatever the last game left behind
+    Object.assign(p, { playing: true, alive: true, mood: '', stun: 0, dashing: 0, dashT: 0, prevA: 0, fy: 0, launched: false, ghost: false, team: null, carry: null, home: null, place: 0, keeper: false, ai: { t: 0, x: 0, z: 0, r: 0.15 + Math.random() * 0.4, n: 0 } });
+    p.ch.root.visible = true; p.input.a = 0;
+    if (p.bot) p.input.x = p.input.y = 0;
+  }
+  try {
+    game = gameDef.create({
+      stage, players: list, fx, sfx, world, refresh() { hud(); publish(); },
+      cheer(k = 1) { if (gameSet && gameSet.cheer) gameSet.cheer(k); },
+      shake(k = 0.3) { cam.shake = Math.max(cam.shake, k); },
+      onOut(p) {
+        p.ch.root.visible = false;
+        net.send({ t: 'to', p: p.id, m: { out: 1 } });
+        if (Math.random() < 0.5) sfx('ooh');
+        hud(); publish();
+      },
+    });
+  } catch (e) {
+    // a game that cannot start is skipped, and nothing of it is left on screen
+    console.error('Could not start ' + gameDef.id, e);
+    clearStage();
+    gi++;
+    if (gi < playlist.length) return beginGame();
+    return showFinal();
+  }
+  gameSet = game.set || null;
+  Sfx.ambience(gameDef.amb || AMBIENT[world.name] || '');
   const c = game.cam || gameDef.cam;
   camTo(c.pos, c.look, [c.pos[0] + 7, c.pos[1] * 1.25, c.pos[2] * 1.5]);
   cam.rate = 0.9;
   setPhase('intro');
+  sfx('card');
 }
 function finishGame() {
   const mult = gi === playlist.length - 1 && playlist.length > 1 ? 2 : 1;
@@ -237,25 +268,25 @@ function finishGame() {
   for (const r of results) r.p.score += r.pts;
   const w = results[0] && results[0].p;
   for (const p of players.values()) { p.vel.set(0, 0, 0); if (p.mood === 'flail') p.mood = ''; }
-  if (w) { w.mood = 'cheer'; w.yawT = 0; }
-  if (w && w.alive) { camTo([w.pos.x - 2.2, 5.2, w.pos.z + 9.5], [w.pos.x + 2.2, 0.9, w.pos.z]); cam.rate = 1.6; }
-  sfx('win');
+  for (const r of results) if (r.place === 1) { r.p.mood = 'cheer'; r.p.yawT = 0; }
+  if (w && w.alive && !game.keepCam) { camTo([w.pos.x - 2.2, w.pos.y + 5.2, w.pos.z + 9.5], [w.pos.x + 2.2, w.pos.y + 0.9, w.pos.z]); cam.rate = 1.6; }
+  if (w) fx.burst(new THREE.Vector3(w.pos.x, w.pos.y + 2.4, w.pos.z), PALETTE, 40, { flat: true, size: 0.24, speed: 4, up: 6, gravity: 7, life: 2.4 });
+  sfx('whistle'); sfx('win'); sfx('applause');
+  gameSet = game.set || null;
+  if (gameSet && gameSet.cheer) gameSet.cheer(1);
   setPhase('result');
 }
-function endGame() {
-  if (stage) { scene.remove(stage); game.dispose(); stage = null; game = null; }
-  for (const p of players.values()) { p.pos.y = 0; p.vy = 0; p.ground = true; p.stun = 0; p.dashing = 0; p.mood = ''; }
-  fx.clear();
-  lobby.visible = true;
-}
 function showFinal() {
-  endGame();
+  clearStage();
+  lobby.visible = true;
+  world.mood('sunset');
+  Sfx.ambience('crowd');
   podium.visible = true;
   const sorted = [...players.values()].sort((a, b) => b.score - a.score);
   const spots = [[0, 1.3], [-1.6, 0.9], [1.6, 0.6]];
   sorted.forEach((p, i) => {
     p.playing = true; p.ch.root.visible = true; p.vel.set(0, 0, 0); p.vy = 0; p.ground = true; p.yawT = 0;
-    if (i < 3) { p.pos.set(spots[i][0], spots[i][1], 0); p.mood = i === 0 ? 'cheer' : ''; }
+    if (i < 3) { p.pos.set(spots[i][0], spots[i][1], 0); p.mood = i === 0 ? 'cheer' : ''; p.fy = spots[i][1]; }
     else { // everyone else gathers on both sides and looks at the podium
       const k = i - 3, side = k % 2 ? 1 : -1, j = Math.floor(k / 2);
       p.pos.set(side * (3.5 + (j % 3) * 1.25), 0, 0.3 + Math.floor(j / 3) * 1.4 + (j % 3) * 0.35);
@@ -265,17 +296,20 @@ function showFinal() {
   results = sorted.map((p, i) => ({ p, place: i + 1, pts: p.score }));
   camTo(CAM_FINAL.pos, CAM_FINAL.look, [0, 9, 22]);
   cam.rate = 1.4;
-  sfx('fanfare');
+  sfx('drumroll'); setTimeout(() => { sfx('fanfare'); sfx('applause'); sfx('cheer'); }, 900);
   setPhase('final');
 }
 function backToLobby() {
-  if (phase !== 'final') return;
-  podium.visible = false;
-  for (const p of players.values()) { p.mood = ''; p.pos.y = 0; }
-  for (const p of [...players.values()]) if (!p.bot && !p.on) removePlayer(p.id);
-  camTo(CAM_LOBBY.pos, CAM_LOBBY.look);
-  cam.rate = 1.6;
-  setPhase('lobby');
+  if (phase !== 'final' || busy) return;
+  wipe(() => {
+    podium.visible = false;
+    world.mood('day');
+    Sfx.ambience('sea');
+    for (const p of players.values()) { p.mood = ''; p.pos.y = 0; p.fy = 0; }
+    for (const p of [...players.values()]) if (!p.bot && !p.on) removePlayer(p.id);
+    camTo(CAM_LOBBY.pos, CAM_LOBBY.look, true);
+    setPhase('lobby');
+  });
 }
 
 let bigText = '';
@@ -286,49 +320,78 @@ function big(text) {
   el.classList.toggle('hide', !text);
   if (text) { el.textContent = text; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 }
+// One step of the game in play. A game that breaks is ended instead of freezing the TV.
+function step(dt, playing) {
+  try { game.update(dt, playing); }
+  catch (e) {
+    console.error('Game error in ' + gameDef.id, e);
+    if (!game.done) { game.ranking = [...players.values()].filter((p) => p.playing).sort((a, b) => b.score - a.score).map((p) => p.id); game.placeOf = null; game.done = true; }
+    if (phase !== 'play') { game.update = () => {}; }
+  }
+}
 
 function update(dt) {
   pt += dt; T += dt;
   world.update(T, dt);
   fx.update(dt);
   const list = [...players.values()];
-  if (phase === 'lobby') {
+  if (phase === 'title') {
+    for (const p of list) if (p.demo) roam(p, dt);
+    separate(list.filter((p) => p.demo), 0.42);
+    lobbySet.run(T);
+    const a = T * 0.1 + 0.5;
+    camTo([Math.sin(a) * 23, 8.2 + Math.sin(T * 0.21) * 1.2, Math.cos(a) * 23], [0, 1.6, 0]);
+    cam.rate = 3;
+  } else if (phase === 'lobby') {
     for (const p of list) roam(p, dt);
     separate(list, 0.42);
-    lobby.userData.foam.scale.setScalar(1 + Math.sin(T * 1.4) * 0.012);
+    lobbySet.run(T);
   } else if (phase === 'intro') {
-    game.update(dt, false);
+    step(dt, false);
     if (pt > 6.5) setPhase('count');
   } else if (phase === 'count') {
-    game.update(dt, false);
+    step(dt, false);
     const n = 3 - Math.floor(pt);
     if (n >= 1 && String(n) !== bigText) { big(String(n)); sfx('tick'); }
     if (pt >= 3) { big('GO!'); sfx('go'); setPhase('play'); }
   } else if (phase === 'play') {
-    game.update(dt, true);
+    step(dt, true);
     if (pt > 0.9 && bigText === 'GO!') big('');
     if ((hudT -= dt) <= 0) { hudT = 0.2; liveHud(); }
     if (game.done) finishGame();
   } else if (phase === 'result') {
-    game.update(dt, false);
-    if (pt > 6.5) { gi++; if (gi < playlist.length) { endGame(); beginGame(); } else showFinal(); }
+    step(dt, false);
+    if (pt > 6.5 && !busy) { gi++; wipe(gi < playlist.length ? beginGame : showFinal); }
   } else if (phase === 'final') {
-    confettiT -= dt;
+    lobbySet.run(T);
+    confettiT -= dt; fireT -= dt;
     if (confettiT <= 0) {
-      confettiT = 0.35;
+      confettiT = 0.3;
       fx.burst(new THREE.Vector3((Math.random() - 0.5) * 9, 7.5, (Math.random() - 0.5) * 3), PALETTE, 9, { flat: true, size: 0.26, speed: 1.6, up: 0.6, gravity: 2.6, life: 3.2 });
+    }
+    if (fireT <= 0) { // fireworks over the island
+      fireT = 0.7 + Math.random() * 1.1;
+      const c = PALETTE[Math.floor(Math.random() * 12)];
+      fx.burst(new THREE.Vector3((Math.random() - 0.5) * 26, 9 + Math.random() * 6, -9 - Math.random() * 8), [c, '#FFFFFF', c], 34, { glow: true, size: 0.22, speed: 5.5, up: 2.5, gravity: 3.5, life: 1.5 });
+      sfx('firework');
     }
   }
   for (const p of list) {
     if (!p.ch.root.visible) continue;
-    const moving = phase === 'lobby' || phase === 'play';
+    const moving = phase === 'lobby' || phase === 'play' || phase === 'title';
     p.ch.update(dt, moving ? Math.hypot(p.vel.x, p.vel.z) / 5 : 0, p.yawT, !p.ground && moving, p.mood);
+    // the soft shadow stays on the floor while its owner jumps
+    const fy = p.fy, h = fy == null ? 9 : p.pos.y - fy;
+    p.blob.visible = h > -0.3 && h < 8;
+    if (p.blob.visible) { p.blob.position.y = -h + 0.04; const s = Math.max(0.45, 1 - h * 0.09); p.blob.scale.set(s, 1, s); p.blob.material.opacity = Math.max(0.25, 1 - h * 0.12); }
   }
   // camera
+  if (game && game.camNow && (phase === 'play' || phase === 'count')) { camTo(game.camNow.pos, game.camNow.look); cam.rate = Math.max(cam.rate, 5); }
   const k = Math.min(1, cam.rate * dt);
   cam.pos.lerp(cam.tp, k); cam.look.lerp(cam.tl, k);
   camera.position.copy(cam.pos);
   camera.position.x += Math.sin(T * 0.23) * 0.35;
+  if (cam.shake > 0.001) { camera.position.x += (Math.random() - 0.5) * cam.shake; camera.position.y += (Math.random() - 0.5) * cam.shake; cam.shake *= Math.max(0, 1 - dt * 7); }
   camera.lookAt(cam.look);
 }
 
@@ -337,6 +400,20 @@ const dot = (p) => `<i style="background:${PALETTE[p.idx]}"></i>`;
 function show(id, on) { $(id).classList.toggle('hide', !on); }
 let toastT = 0;
 function toast(text) { $('hint').textContent = text; show('hint', true); clearTimeout(toastT); toastT = setTimeout(hud, 3500); }
+// little pictures of the phone controls for the card that introduces each game
+const ICON = {
+  pad: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#2B2140" stroke-width="4" opacity=".35"/><circle class="wig" cx="32" cy="32" r="12" fill="#3FA9F5"/></svg>',
+  btn: '<svg viewBox="0 0 64 64"><circle cx="32" cy="35" r="24" fill="#B8323A"/><circle class="press" cx="32" cy="29" r="24" fill="#FF5A5F"/></svg>',
+  sling: '<svg viewBox="0 0 64 64"><path d="M14 8 L32 30 L50 8" fill="none" stroke="#A97848" stroke-width="7" stroke-linecap="round"/><path d="M32 30 V60" stroke="#A97848" stroke-width="7" stroke-linecap="round"/><g class="pull"><path d="M14 10 L32 40 L50 10" fill="none" stroke="#2B2140" stroke-width="2.5"/><circle cx="32" cy="40" r="7" fill="#FF5A5F"/></g></svg>',
+  hold: '<svg viewBox="0 0 64 64"><rect x="6" y="40" width="52" height="16" rx="8" fill="#B8323A"/><rect class="press" x="6" y="32" width="52" height="16" rx="8" fill="#FF5A5F"/><path d="M32 26 V8 M24 15 L32 7 L40 15" fill="none" stroke="#2B2140" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  flick: '<svg viewBox="0 0 64 64"><g class="flick"><circle cx="32" cy="46" r="11" fill="#3FA9F5"/><path d="M32 30 V10 M23 18 L32 9 L41 18" fill="none" stroke="#2B2140" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
+};
+function controls(d) {
+  if (d.mode === 'sling') return `<span>${ICON.sling}<b>Slingshot</b><em>Pull back, aim, let go</em></span>`;
+  if (d.mode === 'hold') return `<span>${ICON.hold}<b>Whole screen</b><em>${esc(d.btn)}</em></span>`;
+  if (d.mode === 'flick') return `<span>${ICON.flick}<b>Swipe</b><em>Flick it up the ice</em></span>`;
+  return (d.pad === false ? '' : `<span>${ICON.pad}<b>Thumb pad</b><em>${d.id === 'copycat' ? 'Flick' : 'Move'}</em></span>`) + (d.btn ? `<span>${ICON.btn}<b>Big button</b><em>${esc(d.btn)}</em></span>` : '');
+}
 function liveHud() {
   if (!game) return;
   const list = [...players.values()].filter((p) => p.playing), left = list.filter((p) => p.alive).length;
@@ -353,7 +430,8 @@ function liveHud() {
   if ($('chips').dataset.h !== html) { $('chips').dataset.h = html; $('chips').innerHTML = html; }
 }
 function hud() {
-  const inLobby = phase === 'lobby', inGame = ['intro', 'count', 'play', 'result'].includes(phase), list = [...players.values()];
+  const inLobby = phase === 'lobby', inGame = ['intro', 'count', 'play', 'result'].includes(phase), list = real();
+  show('titlebox', phase === 'title');
   show('join', inLobby);
   show('tvbtns', inLobby || phase === 'final');
   show('b-bot', inLobby); show('b-unbot', inLobby && list.some((p) => p.bot));
@@ -376,12 +454,13 @@ function hud() {
   show('b-len', inLobby); show('b-pick', inLobby);
   if (phase === 'intro') {
     const last = gi === playlist.length - 1 && playlist.length > 1;
-    $('card').innerHTML = `<div class="num">GAME ${gi + 1} OF ${playlist.length}${last ? ' · DOUBLE POINTS' : ''}</div><div class="title">${esc(gameDef.name)}</div><p>${esc(gameDef.how)}</p>
-      <div class="ctl">${gameDef.pad === false ? '' : `<span>Thumb pad <em>${gameDef.id === 'copycat' ? 'Flick' : 'Move'}</em></span>`}${gameDef.btn ? `<span>Big button <em>${esc(gameDef.btn)}</em></span>` : ''}</div>`;
+    $('card').innerHTML = `<div class="num">GAME ${gi + 1} OF ${playlist.length}${last ? ' · DOUBLE POINTS' : ''}</div><div class="title">${esc(gameDef.name)}</div><p>${esc(gameDef.how)}</p><div class="ctl">${controls(gameDef)}</div>`;
   }
   if (phase === 'result' || phase === 'final') {
-    $('result').innerHTML = `<h2>${phase === 'final' ? 'Final scores' : esc(gameDef.name) + ' results'}</h2>` + results.map((r) =>
-      `<div class="row"><span class="pl">${r.place}</span>${dot(r.p)}<span class="nm">${esc(r.p.name)}</span><span class="pts">${phase === 'final' ? r.pts : '+' + r.pts}</span></div>`).join('');
+    const n = results.length;
+    $('result').innerHTML = `<h2>${phase === 'final' ? 'Final scores' : esc(gameDef.name)}</h2>` + results.map((r, i) =>
+      `<div class="row${r.place === 1 ? ' first' : ''}" style="animation-delay:${(0.25 + (n - 1 - i) * 0.09).toFixed(2)}s"><span class="pl">${r.place}</span>${dot(r.p)}<span class="nm">${esc(r.p.name)}</span><span class="pts">${phase === 'final' ? r.pts : '+' + r.pts}</span></div>`).join('');
+    for (let i = 0; i < n; i++) setTimeout(() => { if (phase === 'result' || phase === 'final') sfx('tally', { rate: 1 + i * 0.05 }); }, 250 + i * 90);
   }
   if (phase === 'final' && results[0]) $('winner').innerHTML = `<div class="small">THE WINNER IS</div><div class="title" style="color:${PALETTE[results[0].p.idx]}">${esc(results[0].p.name)}!</div>`;
 }
@@ -390,9 +469,10 @@ function publish() {
   if (!net) return;
   const pl = {};
   for (const p of players.values()) if (!p.bot) pl[p.id] = { i: p.idx, s: p.score, o: p.playing && !p.alive ? 1 : 0, w: p.playing ? 0 : 1, t: (game && game.notes && game.notes[p.id]) || '' };
+  const ph = phase === 'title' ? 'lobby' : phase;
   net.send({ t: 'state', s: {
-    ph: phase, len: matchLen, total: GAMES.length, n: players.size, bots: [...players.values()].filter((p) => p.bot).length, pl,
-    g: gameDef && phase !== 'lobby' && phase !== 'final' ? { n: gameDef.name, how: gameDef.how, btn: gameDef.btn, pad: gameDef.pad === false ? 0 : 1, flick: gameDef.id === 'copycat' ? 1 : 0, i: gi + 1, of: playlist.length } : null,
+    ph, len: matchLen, total: GAMES.length, n: real().length, bots: real().filter((p) => p.bot).length, pl,
+    g: gameDef && ph !== 'lobby' && ph !== 'final' ? { n: gameDef.name, how: gameDef.how, btn: gameDef.btn, pad: gameDef.pad === false ? 0 : 1, flick: gameDef.id === 'copycat' ? 1 : 0, m: gameDef.mode || '', i: gi + 1, of: playlist.length } : null,
     win: phase === 'final' && results[0] ? results[0].p.name : (phase === 'result' && results[0] ? results[0].p.name : ''),
     rank: phase === 'result' || phase === 'final' ? Object.fromEntries(results.map((r) => [r.p.id, [r.place, r.pts]])) : null,
   } });
@@ -413,9 +493,10 @@ function onMsg(msg) {
   } else if (msg.t === 'roster') onRoster(msg);
   else if (msg.t === 'in') {
     const p = players.get(msg.p);
-    if (p) { p.input.x = msg.x; p.input.y = msg.y; p.input.a = msg.a; }
+    if (p) { p.input.x = Math.max(-1, Math.min(1, +msg.x || 0)); p.input.y = Math.max(-1, Math.min(1, +msg.y || 0)); p.input.a = msg.a ? 1 : 0; }
   } else if (msg.t === 'cmd' && msg.cap) {
-    if (msg.a === 'start') startMatch();
+    if (phase === 'title') leaveTitle();
+    else if (msg.a === 'start') startMatch();
     else if (msg.a === 'addbot') addBot();
     else if (msg.a === 'delbot') removeBot();
     else if (msg.a === 'lobby') backToLobby();
@@ -423,21 +504,22 @@ function onMsg(msg) {
   }
 }
 
-$('logo').innerHTML = [...'RUMPUS!'].map((ch, i) => `<span style="background:${PALETTE[[0, 1, 2, 4, 6, 8, 9][i]]}">${ch}</span>`).join('');
+const LOGO = [...'RUMPUS!'].map((ch, i) => `<span style="background:${PALETTE[[0, 1, 2, 4, 6, 8, 9][i]]};animation-delay:${(0.25 + i * 0.11).toFixed(2)}s">${ch}</span>`).join('');
+$('logo').innerHTML = LOGO; $('biglogo').innerHTML = LOGO;
 $('b-start').onclick = () => (phase === 'lobby' ? startMatch() : backToLobby());
 $('b-len').onclick = cycleLen;
 $('b-pick').onclick = () => {
   $('picker').innerHTML = '<h2>Play one game</h2><div class="grid">' + GAMES.map((d, i) => `<button data-i="${i}">${esc(d.name)}</button>`).join('') + '</div><button id="b-close">Close</button>';
-  show('picker', true);
+  show('picker', true); sfx('pop');
 };
 $('picker').onclick = (e) => { const i = e.target.dataset && e.target.dataset.i; if (i != null) startMatch(GAMES[+i]); else if (e.target.id === 'b-close') show('picker', false); };
 $('b-bot').onclick = addBot;
 $('b-unbot').onclick = removeBot;
 $('b-full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
-function unlock() { if (window.Sfx) window.Sfx.unlock(); show('sound', false); }
-window.addEventListener('pointerdown', unlock);
+window.addEventListener('pointerdown', (e) => { Sfx.unlock(); if (phase === 'title') { e.preventDefault(); leaveTitle(); } });
 window.addEventListener('keydown', (e) => {
-  unlock();
+  Sfx.unlock();
+  if (phase === 'title') return void leaveTitle();
   if (e.key === 'Enter') (phase === 'lobby' ? startMatch() : backToLobby());
   else if (e.key === 'Escape') show('picker', false);
   else if (e.key === 'b' || e.key === 'B') addBot();
@@ -450,18 +532,28 @@ window.addEventListener('keydown', (e) => {
     const info = await fetch(Net.BASE + '/api/info').then((r) => r.json());
     if (info.local && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && info.lan[0]) joinBase = info.lan[0];
   } catch {}
+  if (qs.get('demo') || qs.get('title') === '0') { phase = 'lobby'; camTo(CAM_LOBBY.pos, CAM_LOBBY.look, true); }
+  else { // the title screen: the cast runs about on the island until someone presses a button
+    document.body.classList.add('title');
+    for (let i = 0; i < 12; i++) { const p = addPlayer('demo' + i, '', true, true, i); const a = Math.random() * 6.28, d = 2 + Math.random() * 5; p.pos.set(Math.sin(a) * d, 0, Math.cos(a) * d); }
+  }
   const saved = Net.store('rumpus-host') || {};
   net = Net.connect((api) => api.send({ t: 'host', code: saved.code, token: saved.token }), onMsg, (on) => show('conn', !on));
   hud();
   // The game always advances in 1/60 s steps, so it plays the same on a slow TV as on a fast one.
-  let last = performance.now(), acc = 0;
+  let last = performance.now(), acc = 0, slow = 0, level = 0, avg = 16;
+  const adapt = !qs.get('gfx');
   function frame(now) {
-    acc += Math.min(0.25, (now - last) / 1000) * SPEED;
+    const raw = now - last;
+    acc += Math.min(0.25, raw / 1000) * SPEED;
     last = now;
-    while (acc >= 1 / 60) { update(1 / 60); acc -= 1 / 60; }
-    renderer.render(scene, camera);
+    let n = 0;
+    while (acc >= 1 / 60 && n++ < 40) { try { update(1 / 60); } catch (e) { console.error(e); } acc -= 1 / 60; }
+    try { world.render(); } catch (e) { console.error(e); }
+    // if the TV cannot keep up, trade a little polish for smooth play
+    if (adapt && raw < 400 && !document.hidden) { avg += (raw - avg) * 0.05; slow = avg > 30 ? slow + raw : 0; if (slow > 3000 && level < 3) { world.cheaper(++level); slow = 0; avg = 16; } }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.RUMPUS = { get phase() { return phase; }, get game() { return gameDef && gameDef.id; }, get gi() { return gi; }, players, addBot, startMatch, GAMES };
+  window.RUMPUS = { get phase() { return phase; }, get game() { return gameDef && gameDef.id; }, get gi() { return gi; }, get busy() { return busy; }, stageCount: () => (stage ? stage.children.length : 0), get call() { return (game && game.call && game.call.text) || ''; }, get live() { return game && game.live; }, players, addBot, startMatch, GAMES, world };
 })();

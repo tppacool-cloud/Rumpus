@@ -1,9 +1,10 @@
 // TILE DROP: hex tiles flash, then fall into the sea. Jump the gaps. Last one standing wins.
-import { THREE, m, mat, pine, tree } from './world.js';
+import { THREE, m, mat } from './world.js';
+import * as Sets from './sets.js';
 
 const R = 1.0, SQ3 = Math.sqrt(3);
-const TOPS = ['#FFFBF0', '#DCEFFF', '#FFEDB8'], SIDES = ['#E3D2B4', '#9FC3E6', '#E9BE62'];
-const WARN = new THREE.Color('#FF4F5E'), WHITE = new THREE.Color('#FFFFFF');
+const TOPS = ['#F4EADB', '#D5D0E6', '#F6D9AE'], SIDES = ['#8A7684', '#6E6480', '#9A7A6E'];
+const WARN = new THREE.Color('#FF7A1A'), WHITE = new THREE.Color('#FFF3B0');
 const MAX = 5.3, JUMP = 7.6, GRAV = 22, PR = 0.42;
 
 export default {
@@ -30,26 +31,7 @@ export default {
         tiles.set(q + ',' + r, { q, r, x, z, mesh, top, base: new THREE.Color(TOPS[k]), state: 0, timer: 0, total: 1, vy: 0, drop: 0, spin: (Math.random() - 0.5) * 2 });
       }
     }
-    // scenery: buoys in a ring, two little islands behind
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2;
-      const b = new THREE.Group();
-      b.add(m('sphere', i % 2 ? '#FF5A5F' : '#FFFFFF', [0.42, 0.42, 0.42], [0, 0, 0]));
-      b.add(m('cyl', '#2B2140', [0.05, 0.6, 0.05], [0, 0.5, 0]));
-      b.add(m('sphere', '#FFD36B', [0.12, 0.12, 0.12], [0, 0.85, 0]));
-      b.position.set(Math.cos(a) * 13.4 * S, world.SEA_Y + 0.1, Math.sin(a) * 12.4 * S);
-      b.userData.ph = i;
-      stage.add(b);
-    }
-    const buoys = stage.children.filter((o) => o.userData.ph != null);
-    [[-19, -17, 4.2], [18, -21, 5.2], [-3, -29, 3.4]].forEach(([x, z, s], i) => {
-      const isl = new THREE.Group();
-      isl.add(m('cyl', '#EBCB8B', [s, 1.2, s], [0, 0, 0]));
-      isl.add(m('cyl', '#8ED16F', [s * 0.9, 0.5, s * 0.9], [0, 0.7, 0]));
-      for (let k = 0; k < 4; k++) { const t = (k % 2 ? pine : tree)(1.1 + (k % 3) * 0.25); t.position.set((k - 1.5) * s * 0.36, 0.9, ((k * 7) % 3 - 1) * s * 0.3); isl.add(t); }
-      isl.position.set(x, world.SEA_Y, z);
-      stage.add(isl);
-    });
+    const set = Sets.tiledrop(ctx, AR);
 
     function tileAt(x, z) {
       const fq = (SQ3 / 3 * x - z / 3) / R, fr = (2 / 3 * z) / R;
@@ -67,14 +49,14 @@ export default {
     players.forEach((p, i) => {
       const a = (i / players.length) * Math.PI * 2 + 0.3, d = AR * (players.length > 6 ? (i % 2 ? 0.4 : 0.74) : 0.55);
       p.pos.set(Math.sin(a) * d, 0, Math.cos(a) * d * 0.9);
-      p.vel.set(0, 0, 0); p.vy = 0; p.ground = true; p.alive = true; p.prevA = 0;
+      p.vel.set(0, 0, 0); p.vy = 0; p.ground = true; p.alive = true; p.prevA = 0; p.fy = 0;
       p.yawT = Math.atan2(-p.pos.x, -p.pos.z);
       p.ai = { tx: p.pos.x, tz: p.pos.z, think: Math.random() * 0.4, react: 0.25 + Math.random() * 0.6, jump: 0 };
     });
 
     const game = {
       cam: { pos: [0, 22.6 * S, 16.2 * S], look: [0, -1, 0.75 * S] },
-      done: false, ranking: [], out: [], time: 0, wave: 0, next: 2.4, endT: -1,
+      done: false, ranking: [], out: [], time: 0, wave: 0, next: 2.4, endT: -1, set,
       aliveCount() { return players.filter((p) => p.alive).length; },
 
       startWave() {
@@ -147,12 +129,12 @@ export default {
             t.mesh.rotation.x += t.spin * dt; t.mesh.rotation.z += t.spin * 0.6 * dt;
             if (t.mesh.position.y < world.SEA_Y - 0.2) {
               t.state = 3; t.mesh.visible = false;
-              fx.burst(new THREE.Vector3(t.x, world.SEA_Y + 0.1, t.z), ['#FFFFFF', '#BFF3F1'], 7, { speed: 2.2, up: 4.5, size: 0.16 });
-              fx.ring(new THREE.Vector3(t.x, world.SEA_Y + 0.05, t.z), '#EFFFFD', 2.6, 0.8);
+              fx.burst(new THREE.Vector3(t.x, world.SEA_Y + 0.1, t.z), ['#FFD23A', '#FF7A1A'], 7, { speed: 2.2, up: 5, size: 0.16, glow: true });
+              fx.ring(new THREE.Vector3(t.x, world.SEA_Y + 0.05, t.z), '#FFD23A', 2.6, 0.8);
             }
           }
         }
-        for (const b of buoys) { b.position.y = world.SEA_Y + 0.1 + Math.sin(game.time * 1.6 + b.userData.ph) * 0.1; b.rotation.z = Math.sin(game.time * 1.2 + b.userData.ph) * 0.12; }
+        set.run(game.time);
         if (!playing) return;
 
         if (game.endT < 0) { game.next -= dt; if (game.next <= 0) game.startWave(); }
@@ -177,14 +159,14 @@ export default {
             if (!p.ground && p.vy < -4) fx.ring(new THREE.Vector3(p.pos.x, 0.03, p.pos.z), '#FFFFFF', 1.1, 0.35);
             p.pos.y = 0; p.vy = 0; p.ground = true;
           } else p.ground = false;
+          p.fy = standable(t) ? 0 : null;
           if (p.pos.y < -0.5) { p.vel.x *= 1 - Math.min(1, 4 * dt); p.vel.z *= 1 - Math.min(1, 4 * dt); }
           if (Math.hypot(p.vel.x, p.vel.z) > 0.6) p.yawT = Math.atan2(p.vel.x, p.vel.z);
           if (p.pos.y < world.SEA_Y) {
             p.alive = false;
             game.out.push(p.id);
-            fx.burst(new THREE.Vector3(p.pos.x, world.SEA_Y + 0.1, p.pos.z), ['#FFFFFF', '#BFF3F1', p.ch.color], 18, { speed: 3.4, up: 7, size: 0.2 });
-            fx.ring(new THREE.Vector3(p.pos.x, world.SEA_Y + 0.05, p.pos.z), '#FFFFFF', 4, 1);
-            sfx('splash');
+            fx.fall(p.pos, world.fall, p.ch.color);
+            sfx('sizzle');
             ctx.onOut(p);
           }
         }

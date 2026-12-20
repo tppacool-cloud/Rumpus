@@ -54,7 +54,10 @@
     $('abtn').textContent = noBtn ? '' : (g ? g.btn : 'Jump').toUpperCase();
     $('btnzone').classList.toggle('off', !!noBtn); $('stickzone').classList.toggle('off', !!noPad);
     $('padlbl').textContent = noPad ? 'NOT USED IN THIS GAME' : g && g.flick ? 'FLICK THE ARROWS' : 'DRAG TO MOVE';
-    const use = g ? [g.pad ? (g.flick ? 'Thumb pad: flick' : 'Thumb pad: move') : '', g.btn ? 'Big button: ' + g.btn : ''].filter(Boolean).join('. ') : '';
+    const how = { sling: 'Pull back anywhere, aim with your ring on the TV, let go.', hold: 'Hold anywhere to crouch. Let go to jump.', flick: 'Swipe up to push your sled. Faster goes further.' };
+    const use = g ? how[g.m] || [g.pad ? (g.flick ? 'Thumb pad: flick' : 'Thumb pad: move') : '', g.btn ? 'Big button: ' + g.btn : ''].filter(Boolean).join('. ') : '';
+    myCol = PALETTE[mine.i];
+    setMode(g && g.m && (s.ph === 'intro' || s.ph === 'count' || s.ph === 'play') && !mine.w && !mine.o ? g.m : '');
     let title = '', sub = '', btns = '';
     if (s.ph === 'lobby') {
       title = "You're in!";
@@ -139,6 +142,102 @@
   const up = (e) => { if (e.pointerId !== btnId) return; btnId = null; ia = 0; bz.classList.remove('down'); push(true); };
   bz.addEventListener('pointerup', up);
   bz.addEventListener('pointercancel', up);
+
+  // ---------- other ways to play: slingshot, hold and let go, swipe ----------
+  const gz = $('gest'), gc = $('gc'), g2 = gc.getContext('2d');
+  let mode = '', myCol = '#FF6B5E', gid = null, gsx = 0, gsy = 0, gdx = 0, gdy = 0, gt0 = 0, trail = [], fly = null, raf = 0, maxPull = 150;
+  function setMode(m) {
+    if (m === mode) return;
+    mode = m; gid = null; gdx = gdy = 0; fly = null;
+    gz.classList.toggle('hide', !m);
+    $('stickzone').style.visibility = $('btnzone').style.visibility = m ? 'hidden' : '';
+    stickId = btnId = null; setKnob(0, 0); bz.classList.remove('down');
+    ix = iy = ia = 0; push(true);
+    if (m) kick();
+  }
+  function kick() { if (!raf) raf = requestAnimationFrame(draw); }
+  function line(x1, y1, x2, y2, c, w) { g2.strokeStyle = c; g2.lineWidth = w; g2.lineCap = 'round'; g2.beginPath(); g2.moveTo(x1, y1); g2.lineTo(x2, y2); g2.stroke(); }
+  function dot(x, y, r, c) { g2.fillStyle = c; g2.beginPath(); g2.arc(x, y, r, 0, 6.3); g2.fill(); }
+  function label(t, x, y, px, c) { g2.font = `${px}px 'Lilita One', sans-serif`; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillStyle = c; g2.fillText(t, x, y); }
+  function draw() {
+    raf = 0;
+    if (!mode) return;
+    const w = gc.clientWidth, h = gc.clientHeight, d = Math.min(window.devicePixelRatio || 1, 2), now = performance.now();
+    if (!w || !h) return void kick();
+    if (gc.width !== Math.round(w * d) || gc.height !== Math.round(h * d)) { gc.width = Math.round(w * d); gc.height = Math.round(h * d); }
+    g2.setTransform(d, 0, 0, d, 0, 0); g2.clearRect(0, 0, w, h);
+    const cx = w / 2, held = gid !== null, faint = 'rgba(255, 255, 255, 0.5)';
+    if (mode === 'sling') {
+      const fy = Math.max(46, h * 0.16), arm = Math.min(70, w * 0.17);
+      maxPull = Math.max(90, Math.min(h - fy - 70, 210));
+      const px = cx + gdx, py = fy + 16 + gdy, pull = Math.hypot(gdx, gdy) / maxPull;
+      line(cx, fy + 86, cx, fy + 150, '#A8754A', 18); line(cx, fy + 86, cx - arm, fy, '#A8754A', 16); line(cx, fy + 86, cx + arm, fy, '#A8754A', 16);
+      if (held && pull > 0.1) { g2.setLineDash([4, 12]); line(cx, fy, cx - gdx * 0.7, fy - gdy * 0.7, 'rgba(255, 255, 255, 0.7)', 5); g2.setLineDash([]); }
+      line(cx - arm, fy, px - 16, py, '#FFF4DE', 7); line(cx + arm, fy, px + 16, py, '#FFF4DE', 7);
+      dot(px, py + 3, 27, 'rgba(0, 0, 0, 0.25)'); dot(px, py, 26, myCol); dot(px - 8, py - 9, 7, 'rgba(255, 255, 255, 0.55)');
+      label(held ? 'LET GO TO SHOOT' : 'PULL BACK AND LET GO', cx, h - 26, 17, faint);
+    } else if (mode === 'hold') {
+      const r = Math.min(w, h) * 0.28, cy = h * 0.5, k = held ? Math.min(1, (now - gt0) / 600) : 0;
+      dot(cx, cy + 10, r, 'rgba(0, 0, 0, 0.3)'); dot(cx, cy + (held ? 6 : 0), r, myCol);
+      g2.strokeStyle = 'rgba(255, 255, 255, 0.22)'; g2.lineWidth = 12; g2.beginPath(); g2.arc(cx, cy, r + 20, 0, 6.3); g2.stroke();
+      if (k > 0) { g2.strokeStyle = '#FFFFFF'; g2.lineCap = 'round'; g2.beginPath(); g2.arc(cx, cy, r + 20, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); g2.stroke(); }
+      label(held ? 'LET GO!' : 'HOLD', cx, cy + (held ? 6 : 0), Math.max(24, r * 0.42), '#FFFFFF');
+      label(held ? (k >= 1 ? 'BIGGEST JUMP' : 'HOLD LONGER TO JUMP HIGHER') : 'HOLD, THEN LET GO TO JUMP', cx, h - 26, 16, faint);
+    } else if (mode === 'flick') {
+      const by = h * 0.72;
+      line(cx - 74, 22, cx - 74, h - 60, 'rgba(255, 255, 255, 0.12)', 4); line(cx + 74, 22, cx + 74, h - 60, 'rgba(255, 255, 255, 0.12)', 4);
+      for (let i = 0; i < 3; i++) { const y = by - 110 - i * 46 - ((now / 14) % 46), a = Math.max(0, Math.min(1, (by - 100 - y) / 60, (y - 20) / 60)) * 0.5; line(cx - 22, y + 18, cx, y, `rgba(255, 255, 255, ${a})`, 7); line(cx + 22, y + 18, cx, y, `rgba(255, 255, 255, ${a})`, 7); }
+      let sx = cx + gdx, sy = by + gdy;
+      if (fly) { const t = (now - fly.t) / 1000; if (t > 0.7) fly = null; else if (t < 0.4) { sx = cx + fly.x + fly.vx * t; sy = by + fly.y + fly.vy * t; } else { sx = cx; sy = by + (0.7 - t) * 240; } }
+      dot(sx, sy + 5, 40, 'rgba(0, 0, 0, 0.3)'); dot(sx, sy, 40, myCol); g2.strokeStyle = '#FFFFFF'; g2.lineWidth = 6; g2.beginPath(); g2.arc(sx, sy, 31, 0, 6.3); g2.stroke();
+      label('SWIPE UP TO SLIDE', cx, h - 26, 17, faint);
+    }
+    if (held || fly || mode === 'flick') kick();
+  }
+  gz.addEventListener('pointerdown', (e) => {
+    if (gid !== null || !mode) return;
+    gid = e.pointerId;
+    try { gz.setPointerCapture(e.pointerId); } catch {}
+    gsx = e.clientX; gsy = e.clientY; gdx = gdy = 0; gt0 = performance.now(); trail = [{ x: gsx, y: gsy, t: gt0 }]; fly = null;
+    if (mode === 'hold') { ia = 1; push(true); }
+    else if (mode === 'sling') { ix = iy = 0; ia = 1; push(true); }
+    kick(); wake();
+  });
+  gz.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== gid) return;
+    gdx = e.clientX - gsx; gdy = e.clientY - gsy;
+    if (mode === 'sling') {
+      const d = Math.hypot(gdx, gdy);
+      if (d > maxPull) { gdx *= maxPull / d; gdy *= maxPull / d; }
+      ix = gdx / maxPull; iy = -gdy / maxPull; push();
+    } else if (mode === 'flick') {
+      const t = performance.now();
+      trail.push({ x: e.clientX, y: e.clientY, t });
+      while (trail.length > 2 && t - trail[0].t > 160) trail.shift();
+    } else gdx = gdy = 0;
+    kick();
+  });
+  function gestEnd(e, cancelled) {
+    if (e.pointerId !== gid) return;
+    gid = null;
+    if (mode === 'hold') { ia = 0; push(true); }
+    else if (mode === 'sling') { if (cancelled) ix = iy = 0; ia = 0; push(true); } // the pull stays in the message, so the TV knows where the shot goes
+    else if (mode === 'flick' && !cancelled) {
+      const a = trail[0], t = performance.now(), dx = e.clientX - a.x, dy = e.clientY - a.y, len = Math.hypot(dx, dy), ms = Math.max(30, t - a.t);
+      if (len > 22 && dy < 0) {
+        const pw = Math.max(0.12, Math.min(1, (len / ms) * 1000 / 2400));
+        ix = (dx / len) * pw; iy = (-dy / len) * pw; ia = 1; push(true);
+        setTimeout(() => { ia = 0; push(true); }, 140);
+        fly = { t, x: gdx, y: gdy, vx: (dx / len) * (500 + pw * 1500), vy: (dy / len) * (500 + pw * 1500) };
+        if (navigator.vibrate) navigator.vibrate(20);
+      }
+    }
+    gdx = gdy = 0; kick();
+  }
+  gz.addEventListener('pointerup', (e) => gestEnd(e, false));
+  gz.addEventListener('pointercancel', (e) => gestEnd(e, true));
+  window.addEventListener('resize', kick);
+
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   // No zooming: iPhones ignore the "no zoom" page setting, so double taps and pinches are stopped here.
   const typing = (el) => el && el.closest && el.closest('input, button');
@@ -148,7 +247,7 @@
   document.addEventListener('dblclick', (e) => e.preventDefault());
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
   // let go of everything if the phone goes to another app
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { ix = iy = ia = 0; stickId = btnId = null; setKnob(0, 0); bz.classList.remove('down'); push(true); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { ix = iy = ia = 0; stickId = btnId = gid = null; gdx = gdy = 0; setKnob(0, 0); bz.classList.remove('down'); push(true); } });
 
   // keep the phone awake while playing
   let lock = null;

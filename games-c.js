@@ -1,6 +1,7 @@
 // Races, timing, memory and reaction games.
 import { THREE, RoundedBoxGeometry, G, m, mat } from './world.js';
-import { V, rnd, pick, base, reset, rows, walk, fenceRect, bump, seek, nearest, tap, solid, scenery, glow, starGeo } from './kit.js';
+import { V, rnd, pick, base, reset, rows, walk, fenceRect, bump, seek, nearest, tap, solid, glow, starGeo } from './kit.js';
+import * as Sets from './sets.js';
 
 const slab = (stage, w, d, color, z = 0, x = 0) => { const o = solid(new RoundedBoxGeometry(w, 0.8, d, 3, 0.18), color, -0.4); o.position.x = x; o.position.z = z; stage.add(o); return o; };
 function finishOrder(g, players, key) { // finished players first, then the rest by how far they got
@@ -15,14 +16,12 @@ const paddle = {
   how: 'A boat race. Tap the big button as fast as you can to paddle. First across the line wins.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, L = 24, gap = 1.3, Y = world.SEA_Y + 0.5;
-    const g = base(ctx, { cam: { pos: [0, 20 + n * 0.9, 20 + n * 1.1], look: [0, -3, 0.5] } }), anim = scenery(stage, world, 11);
+    const set = Sets.paddle(ctx, L, n * gap / 2), g = base(ctx, { cam: { pos: [0, 20 + n * 0.9, 20 + n * 1.1], look: [0, -3, 0.5] }, set }), anim = set.run;
     for (let i = 0; i <= n; i++) for (let k = 0; k <= 8; k++) stage.add(m('sphere', k % 2 ? '#FFFFFF' : '#FF8A5B', [0.13, 0.13, 0.13], [-L / 2 + (k / 8) * L, world.SEA_Y + 0.05, (i - n / 2) * gap]));
-    [-1, 1].forEach((s) => { stage.add(m('cyl', '#6B4A8C', [0.14, 5, 0.14], [L / 2, world.SEA_Y + 2.5, s * (n * gap / 2 + 0.5)])); });
-    for (let k = 0; k < Math.ceil(n * gap + 1); k++) stage.add(m('box', k % 2 ? '#2B2140' : '#FFFFFF', [0.12, 0.6, 1], [L / 2, world.SEA_Y + 4.6, -n * gap / 2 - 0.5 + k + 0.5]));
     let placed = 0, capT = -1;
     players.forEach((p, i) => {
       reset(p, -L / 2, (i - (n - 1) / 2) * gap, Math.PI / 2);
-      p.pos.y = Y; p.v = 0; p.place = 0; p.rate = rnd(4.6, 7.4); p.ai.t = 0;
+      p.pos.y = Y; p.fy = null; p.v = 0; p.place = 0; p.rate = rnd(4.6, 7.4); p.ai.t = 0;
       const boat = new THREE.Group();
       boat.add(solid(new RoundedBoxGeometry(0.95, 0.42, 1.9, 3, 0.2), '#B9824F', -0.12));
       boat.add(m('box', p.ch.color, [1.0, 0.12, 1.95], [0, 0.05, 0]));
@@ -57,20 +56,20 @@ const sneaky = {
   how: 'Run to the far end while the lamp is green. When it turns red, freeze. Move on red and you go back to the start.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, W = Math.max(7, n * 1.15), Z0 = 9;
-    const g = base(ctx, { cam: { pos: [0, 15 + n * 0.3, 19 + n * 0.3], look: [0, -1, -1] } }), anim = scenery(stage, world, 10);
-    slab(stage, W + 2, 23, '#F7E6B5', -0.5);
+    const set = Sets.sneaky(ctx, W, Z0), g = base(ctx, { cam: { pos: [0, 15 + n * 0.3, 19 + n * 0.3], look: [0, -1, -1] }, set }), anim = set.run;
     [[Z0 - 0.9, '#FFFFFF'], [-Z0, '#FF5A5F']].forEach(([z, c]) => { const l = m('box', c, [W + 2, 0.02, 0.25], [0, 0.012, z]); l.castShadow = false; stage.add(l); });
-    stage.add(m('cyl', '#6B4A8C', [0.3, 5, 0.3], [0, 2, -12.2]));
     const lamp = new THREE.Mesh(G.sphere, new THREE.MeshStandardMaterial({ color: '#2FA866', emissive: '#2FA866', emissiveIntensity: 1 }));
-    lamp.scale.setScalar(1.3); lamp.position.set(0, 5.2, -12.2); stage.add(lamp);
-    stage.add(m('cone', '#6B4A8C', [1.5, 0.8, 1.5], [0, 6.7, -12.2]));
+    lamp.scale.set(0.5, 0.5, 0.3); lamp.position.set(0, 0.08, 1.08); set.head.add(lamp);
     let state = 'green', st = 1.8, placed = 0, capT = -1;
     const COL = { green: '#2FA866', amber: '#F6A21E', red: '#E8474C' };
     players.forEach((p, i) => { reset(p, (i - (n - 1) / 2) * (W / n), Z0, Math.PI); p.place = 0; p.late = false; });
     g.update = (dt, playing) => {
       g.t += dt; anim(g.t);
       lamp.material.color.set(COL[state]); lamp.material.emissive.set(COL[state]);
-      lamp.scale.setScalar(1.3 + (state === 'red' ? 0.25 : 0) + Math.sin(g.t * 6) * 0.04);
+      const ls = 0.46 + (state === 'red' ? 0.1 : 0) + Math.sin(g.t * 6) * 0.015; lamp.scale.set(ls, ls, 0.3);
+      // the Watcher dozes on green, lifts its head on amber, and glares about on red
+      const hx = state === 'green' ? 0.5 : state === 'amber' ? 0.2 : 0.12, hy = state === 'red' ? Math.sin(g.t * 2.4) * 0.5 : 0;
+      set.head.rotation.x += (hx - set.head.rotation.x) * Math.min(1, dt * 9); set.head.rotation.y += (hy - set.head.rotation.y) * Math.min(1, dt * 6);
       if (!playing) return;
       g.time += dt; st -= dt;
       if (st <= 0) {
@@ -110,8 +109,7 @@ const stones = {
   how: 'Cross the water by jumping from stone to stone. Stones sink if you stand on them too long. Fall in and you start again.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, W = Math.max(8, n * 1.1), ZB = 8;
-    const g = base(ctx, { cam: { pos: [0, 16 + n * 0.3, 18 + n * 0.3], look: [0, -1.5, -0.5] } }), anim = scenery(stage, world, 10);
-    slab(stage, W + 3, 3.4, '#8ED16F', ZB + 1.7); slab(stage, W + 3, 3.4, '#FFD36B', -ZB - 1.7);
+    const set = Sets.stones(ctx, W, ZB), g = base(ctx, { cam: { pos: [0, 16 + n * 0.3, 18 + n * 0.3], look: [0, -1.5, -0.5] }, set }), anim = set.run;
     const fl = m('box', '#FF5A5F', [W + 3, 0.02, 0.25], [0, 0.012, -ZB - 0.3]); fl.castShadow = false; stage.add(fl);
     const rowsZ = [5.0, 1.8, -1.4, -4.6], list = [], geo = new THREE.CylinderGeometry(0.88, 0.74, 0.5, 20);
     rowsZ.forEach((z, r) => {
@@ -123,7 +121,7 @@ const stones = {
       }
     });
     const floor = (x, z) => {
-      if (z > ZB || z < -ZB) return Math.abs(x) < W / 2 + 1.5 ? 0 : null;
+      if (z > ZB || z < -ZB) return 0;
       for (const s of list) if (s.y > -0.3 && Math.hypot(s.x - x, s.z - z) < 0.9) return s.y;
       return null;
     };
@@ -159,6 +157,7 @@ const stones = {
           }
         }
         walk(p, dt, { jump: true, floor });
+        if (p.pos.z > ZB || p.pos.z < -ZB) { p.pos.x = Math.max(-W / 2 - 3.6, Math.min(W / 2 + 3.6, p.pos.x)); p.pos.z = Math.max(-ZB - 3.2, Math.min(ZB + 5, p.pos.z)); }
         if (p.ground && p.pos.z < ZB && p.pos.z > -ZB) { const s = list.find((q) => q.y > -0.3 && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < 0.9); if (s) { s.on = true; s.load += dt; if (s.load > 0.95 && s.sunk <= 0) { s.sunk = 2; sfx('drop'); } } }
         if (p.pos.y < world.SEA_Y) {
           fx.burst(V(p.pos.x, world.SEA_Y + 0.1, p.pos.z), ['#FFFFFF', '#BFF3F1'], 14, { speed: 3, up: 6, size: 0.18 }); sfx('splash');
@@ -185,8 +184,7 @@ const copycat = {
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length;
     const per = rows(players, 1.6, 1.2), W = per * 1.6 + 2;
-    const g = base(ctx, { cam: { pos: [0, 8.5 + n * 0.2, 13 + n * 0.45], look: [0, 0.6, 0] }, score: true }), anim = scenery(stage, world, 9);
-    slab(stage, W, 7, '#FFE7BA', 0.2);
+    const set = Sets.copycat(ctx, W), g = base(ctx, { cam: { pos: [0, 8.5 + n * 0.2, 13 + n * 0.45], look: [0, 0.6, 0] }, score: true, set }), anim = set.run;
     players.forEach((p) => { const d = solid(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 24), p.ch.color, 0.03); d.castShadow = false; d.position.x = p.pos.x; d.position.z = p.pos.z; stage.add(d); p.home = { x: p.pos.x, z: p.pos.z }; });
     let round = 0, phase = 'gap', pt = 1, seq = [], shown = -1, done = false;
     function newRound() {
@@ -249,9 +247,7 @@ const quick = {
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length;
     const per = rows(players, 1.6, 1.2), W = per * 1.6 + 2;
-    const g = base(ctx, { cam: { pos: [0, 8.5 + n * 0.2, 13 + n * 0.45], look: [0, 1.2, 0] }, score: true }), anim = scenery(stage, world, 9);
-    slab(stage, W, 7, '#DDEBFF', 0.2);
-    stage.add(m('cyl', '#6B4A8C', [0.3, 3.4, 0.3], [0, 1.7, -3.4]));
+    const set = Sets.quick(ctx, W), g = base(ctx, { cam: { pos: [0, 8.5 + n * 0.2, 13 + n * 0.45], look: [0, 1.2, 0] }, score: true, set }), anim = set.run;
     const lamp = new THREE.Mesh(G.sphere, new THREE.MeshStandardMaterial({ color: '#8A93A6', emissive: '#8A93A6', emissiveIntensity: 0.2 }));
     lamp.position.set(0, 4.4, -3.4); stage.add(lamp);
     const COL = { wait: '#8A93A6', decoy: '#3FA9F5', go: '#FFC83D', show: '#8A93A6' }, PTS = [5, 3, 2];
@@ -304,8 +300,7 @@ const sky = {
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, H = 3.4;
     const per = rows(players, 1.9, 1.2), W = per * 1.9 + 2;
-    const g = base(ctx, { cam: { pos: [0, 8 + n * 0.15, 19 + n * 0.5], look: [0, 4.4, 0] }, score: true }), anim = scenery(stage, world, 10);
-    slab(stage, W, 7, '#E9DDF7', 0.2);
+    const set = Sets.sky(ctx, W), g = base(ctx, { cam: { pos: [0, 8 + n * 0.15, 19 + n * 0.5], look: [0, 4.4, 0] }, score: true, set }), anim = set.run;
     players.forEach((p) => {
       p.gx = p.pos.x + 0.72;
       stage.add(m('cyl', '#6B4A8C', [0.06, H, 0.06], [p.gx, H / 2, p.pos.z]));

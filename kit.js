@@ -1,5 +1,5 @@
 // Shared building blocks for the minigames: movement, bumping, scoring, bots, arenas.
-import { THREE, m, mat, pine, tree } from './world.js';
+import { THREE, m, mat, glowMat } from './world.js';
 
 let SFX = () => {}, FX = null;
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -13,7 +13,7 @@ export function base(ctx, o = {}) {
   const { players, fx, sfx, world } = ctx;
   SFX = sfx; FX = fx;
   const g = {
-    done: false, ranking: [], out: [], t: 0, time: 0, endT: -1, live: null, info: '', call: null, cam: o.cam, extras: [], placeOf: null,
+    done: false, ranking: [], out: [], t: 0, time: 0, endT: -1, live: null, info: '', call: null, cam: o.cam, set: o.set, extras: [], placeOf: null,
     alive: () => players.filter((p) => p.alive),
     // sticks a prop on a character; it is taken off again when the game ends
     attach(p, mesh, part) { (part ? p.ch[part] : p.ch.root).add(mesh); g.extras.push(mesh); return mesh; },
@@ -22,9 +22,8 @@ export function base(ctx, o = {}) {
       p.alive = false;
       g.out.push(p.id);
       if (p.pos.y < world.SEA_Y + 0.6) {
-        fx.burst(V(p.pos.x, world.SEA_Y + 0.1, p.pos.z), ['#FFFFFF', '#BFF3F1', p.ch.color], 18, { speed: 3.4, up: 7, size: 0.2 });
-        fx.ring(V(p.pos.x, world.SEA_Y + 0.05, p.pos.z), '#FFFFFF', 4, 1);
-        sfx('splash');
+        fx.fall(p.pos, world.fall, p.ch.color);
+        sfx(world.fall === 'lava' ? 'sizzle' : world.fall === 'pit' ? 'poof' : 'splash');
       } else {
         fx.burst(V(p.pos.x, p.pos.y + 0.8, p.pos.z), ['#FFFFFF', '#FFD84A', p.ch.color], 16, { speed: 4, up: 5, size: 0.2 });
         fx.ring(V(p.pos.x, p.pos.y + 0.05, p.pos.z), p.ch.color, 2.4, 0.5);
@@ -47,7 +46,9 @@ export function base(ctx, o = {}) {
     },
     // a countdown in the top bar; ends the game by score when it runs out
     clock(total) {
+      const was = Math.ceil(g.left == null ? total : g.left);
       g.left = total - g.time;
+      if (Math.ceil(g.left) < was && g.left <= 5 && g.left > 0) sfx('tock');
       g.info = Math.max(0, Math.ceil(g.left)) + ' s';
       if (g.left <= 0 && !g.done) g.byScore();
       return g.left;
@@ -68,7 +69,7 @@ export function base(ctx, o = {}) {
 
 export function reset(p, x, z, yaw) {
   p.pos.set(x, 0, z); p.vel.set(0, 0, 0);
-  p.vy = 0; p.ground = true; p.alive = true; p.prevA = 0; p.stun = 0; p.dashT = 0; p.dashing = 0; p.mood = '';
+  p.vy = 0; p.ground = true; p.fy = 0; p.alive = true; p.prevA = 0; p.stun = 0; p.dashT = 0; p.dashing = 0; p.mood = '';
   p.yawT = yaw == null ? Math.atan2(-x, -z) : yaw;
   p.input.a = 0; if (p.bot) p.input.x = p.input.y = 0;
   p.ai = { t: rnd(0, 0.4), x, z, r: rnd(0.15, 0.55), n: 0 };
@@ -110,6 +111,7 @@ export function walk(p, dt, o = {}) {
   p.vy -= 22 * dt;
   p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt; p.pos.y += p.vy * dt;
   const fy = o.floor ? o.floor(p.pos.x, p.pos.z, p) : 0;
+  p.fy = fy;
   if (fy != null && p.vy <= 0.01 && ((p.pos.y <= fy && p.pos.y > fy - 0.4) || (wasGround && p.pos.y - fy < 0.25))) {
     if (!wasGround && p.vy < -5) FX.ring(V(p.pos.x, fy + 0.03, p.pos.z), '#FFFFFF', 1.1, 0.35);
     p.pos.y = fy; p.vy = 0; p.ground = true;
@@ -187,48 +189,11 @@ export function solid(geo, color, y = 0, rough = 0.7) {
   o.position.y = y; o.castShadow = o.receiveShadow = true;
   return o;
 }
-// A round wooden deck with its top at y = 0. o: top, side, rings [[radius, colour]...], fence
-export function deck(stage, r, o = {}) {
-  const g = new THREE.Group();
-  g.add(solid(big(r, r * 0.96, 0.8), o.side || '#E9BE62', -0.4));
-  const top = solid(big(r - 0.12, r - 0.12, 0.06), o.top || '#FFF4DE', 0.0);
-  top.castShadow = false; g.add(top);
-  (o.rings || []).forEach(([rr, c], i) => { const d = solid(big(rr, rr, 0.06), c, 0.012 * (i + 1)); d.castShadow = false; g.add(d); });
-  g.add(solid(big(r * 0.35, r * 0.28, 3.2, 24), '#C99A5B', -2.2));
-  if (o.fence) {
-    const rail = solid(new THREE.TorusGeometry(r + 0.15, 0.1, 8, 72), '#FF8A5B', 0.55);
-    rail.rotation.x = Math.PI / 2; g.add(rail);
-    for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; const post = m('cyl', '#6B4A8C', [0.09, 0.62, 0.09], [Math.sin(a) * (r + 0.15), 0.3, Math.cos(a) * (r + 0.15)]); g.add(post); }
-  }
-  stage.add(g);
-  return g;
-}
 export function ringMesh(ri, ro, h, color) {
   const pts = [[ri, 0], [ro, 0], [ro, -h], [ri, -h], [ri, 0]].map(([x, y]) => new THREE.Vector2(Math.max(0.001, x), y));
-  const o = new THREE.Mesh(new THREE.LatheGeometry(pts, 64), new THREE.MeshStandardMaterial({ color, roughness: 0.7, flatShading: true, side: THREE.DoubleSide }));
+  const o = new THREE.Mesh(new THREE.LatheGeometry(pts, 64), new THREE.MeshStandardMaterial({ color, roughness: 0.75, flatShading: true, side: THREE.DoubleSide }));
   o.receiveShadow = true;
   return o;
-}
-// Buoys round the arena and little islands behind it. Returns an animate(t) function.
-export function scenery(stage, world, R) {
-  const buoys = [];
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2, b = new THREE.Group();
-    b.add(m('sphere', i % 2 ? '#FF5A5F' : '#FFFFFF', [0.42, 0.42, 0.42]));
-    b.add(m('cyl', '#2B2140', [0.05, 0.6, 0.05], [0, 0.5, 0]));
-    b.add(m('sphere', '#FFD36B', [0.12, 0.12, 0.12], [0, 0.85, 0]));
-    b.position.set(Math.cos(a) * (R + 4.5), world.SEA_Y + 0.1, Math.sin(a) * (R + 3.6));
-    stage.add(b); buoys.push(b);
-  }
-  [[-R - 10, -R - 8, 4.2], [R + 9, -R - 12, 5.2], [-3, -R - 20, 3.4]].forEach(([x, z, s]) => {
-    const isl = new THREE.Group();
-    isl.add(m('cyl', '#EBCB8B', [s, 1.2, s]));
-    isl.add(m('cyl', '#8ED16F', [s * 0.9, 0.5, s * 0.9], [0, 0.7, 0]));
-    for (let k = 0; k < 4; k++) { const t = (k % 2 ? pine : tree)(1.1 + (k % 3) * 0.25); t.position.set((k - 1.5) * s * 0.36, 0.9, ((k * 7) % 3 - 1) * s * 0.3); isl.add(t); }
-    isl.position.set(x, world.SEA_Y, z);
-    stage.add(isl);
-  });
-  return (t) => { buoys.forEach((b, i) => { b.position.y = world.SEA_Y + 0.1 + Math.sin(t * 1.6 + i) * 0.1; b.rotation.z = Math.sin(t * 1.2 + i) * 0.12; }); };
 }
 let starG = null;
 export function starGeo() {
@@ -240,7 +205,7 @@ export function starGeo() {
   starG.center();
   return starG;
 }
-export function glow(color, k = 0.6) { return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: k, roughness: 0.4 }); }
+export function glow(color, k = 0.6) { return glowMat(color, k + 0.5); }
 export function shadowDisc(r = 1) {
   const o = new THREE.Mesh(new THREE.CircleGeometry(r, 32), new THREE.MeshBasicMaterial({ color: '#2B2140', transparent: true, opacity: 0.3, depthWrite: false }));
   o.rotation.x = -Math.PI / 2; o.position.y = 0.05;

@@ -1,6 +1,7 @@
 // Score games and the team game.
 import { THREE, RoundedBoxGeometry, PALETTE, G, m, mat } from './world.js';
-import { V, rnd, pick, camFor, base, reset, ring, walk, fenceDisc, fenceRect, bump, seek, flee, wander, nearest, tap, solid, deck, scenery, starGeo, glow, shadowDisc } from './kit.js';
+import { V, rnd, pick, camFor, base, reset, ring, walk, fenceDisc, fenceRect, bump, seek, flee, wander, nearest, tap, solid, starGeo, glow, shadowDisc } from './kit.js';
+import * as Sets from './sets.js';
 
 // ---------------------------------------------------------------- Star Catch
 const star = {
@@ -8,8 +9,7 @@ const star = {
   how: 'Stars fall from the sky. Grab as many as you can. Big gold ones count for three. Spiky bombs cost you two.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, R = 4.6 + n * 0.25;
-    const g = base(ctx, { cam: camFor(R + 1), score: true }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#2E3A6B', side: '#4F6BEA', rings: [[R * 0.7, '#35447C'], [R * 0.4, '#3D4E8E']] });
+    const set = Sets.star(ctx, R), g = base(ctx, { cam: camFor(R + 1), score: true, set }), anim = set.run;
     const items = [], sm = glow('#FFD84A', 0.5), gm = glow('#FFF3B0', 1.1), bm = mat('#3A2D52', 0.4);
     let next = 0.3;
     function spawn() {
@@ -65,8 +65,8 @@ const paint = {
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length;
     const GW = n <= 4 ? 8 : n <= 8 ? 10 : 12, GD = n <= 4 ? 6 : n <= 8 ? 8 : 9, C = 1.3, HW = (GW * C) / 2, HD = (GD * C) / 2;
-    const g = base(ctx, { cam: camFor(HW + 1.2), score: true }), anim = scenery(stage, world, HW);
-    stage.add(solid(new RoundedBoxGeometry(GW * C + 0.6, 0.6, GD * C + 0.6, 3, 0.15), '#6B4A8C', -0.52));
+    const set = Sets.paint(ctx, HW, HD), g = base(ctx, { cam: camFor(HW + 1.2), score: true, set }), anim = set.run;
+    stage.add(solid(new RoundedBoxGeometry(GW * C + 0.6, 0.6, GD * C + 0.6, 3, 0.15), '#B9824F', -0.52));
     const geo = new RoundedBoxGeometry(C * 0.93, 0.3, C * 0.93, 2, 0.06), tiles = [], BLANK = new THREE.Color('#F4EFE3');
     for (let i = 0; i < GW; i++) for (let j = 0; j < GD; j++) {
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: BLANK, roughness: 0.55 }));
@@ -129,8 +129,7 @@ const crown = {
   how: 'Grab the crown and keep it. You score for every second you wear it. Bump the wearer to steal it.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, R = 4.8 + players.length * 0.25;
-    const g = base(ctx, { cam: camFor(R + 1), score: true }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#E9DDF7', side: '#9461E0', rings: [[R * 0.7, '#F3ECFB'], [R * 0.3, '#FFE7A0']] });
+    const set = Sets.crown(ctx, R), g = base(ctx, { cam: camFor(R + 1), score: true, set }), anim = set.run;
     const cm = new THREE.Group(), gold = glow('#FFC83D', 0.35);
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.16, 16, 1, true), gold); band.material.side = THREE.DoubleSide; cm.add(band);
     for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283, c = new THREE.Mesh(G.cone, gold); c.scale.set(0.09, 0.24, 0.09); c.position.set(Math.sin(a) * 0.28, 0.2, Math.cos(a) * 0.28); cm.add(c); }
@@ -175,8 +174,7 @@ const fruit = {
   how: 'Pick up fruit in the middle and carry it home to the basket in your colour. One at a time. Dash into a carrier to make them drop it.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, R = 5 + n * 0.25;
-    const g = base(ctx, { cam: camFor(R + 1), score: true }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#DFF3C8', side: '#5CC47C', rings: [[R * 0.5, '#FFF4DE']] });
+    const set = Sets.fruit(ctx, R), g = base(ctx, { cam: camFor(R + 1), score: true, set }), anim = set.run;
     players.forEach((p, i) => {
       const a = (i / n) * Math.PI * 2 + 0.3;
       reset(p, Math.sin(a) * (R - 2), Math.cos(a) * (R - 2));
@@ -236,8 +234,7 @@ const ghost = {
   how: 'Ghosts chase everyone else. Get touched and you turn into a ghost too. Stay free as long as you can, or catch as many as you can.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, R = 5.6 + n * 0.3;
-    const g = base(ctx, { cam: camFor(R + 1), score: true }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#3B3558', side: '#6B4A8C', rings: [[R * 0.7, '#453E66'], [R * 0.35, '#504874']] });
+    const set = Sets.ghost(ctx, R), g = base(ctx, { cam: camFor(R + 1), score: true, set }), anim = set.run;
     g.notes = {};
     const sheet = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.9, transparent: true, opacity: 0.93 });
     function haunt(p, first) {
@@ -291,9 +288,8 @@ const goal = {
   how: 'Two teams, one big ball. Push it into the other team\'s goal. Dash into it for a big kick.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, HW = 7 + n * 0.2, HD = 4.6 + n * 0.1, GZ = 2.2, BR = 0.75;
-    const g = base(ctx, { cam: camFor(HW + 1.5), score: true }), anim = scenery(stage, world, HW);
+    const set = Sets.goal(ctx, HW, HD), g = base(ctx, { cam: camFor(HW + 1.5), score: true, set }), anim = set.run;
     const TEAM = [['CORAL', '#FF6B5E'], ['BLUE', '#4F8CF0']];
-    stage.add(solid(new RoundedBoxGeometry(HW * 2 + 1.2, 0.8, HD * 2 + 1.2, 3, 0.2), '#6FCB62', -0.4));
     const line = (w, d, x, z) => { const o = m('box', '#FFFFFF', [w, 0.02, d], [x, 0.012, z]); o.castShadow = false; stage.add(o); };
     line(0.12, HD * 2, 0, 0); line(HW * 2, 0.12, 0, HD); line(HW * 2, 0.12, 0, -HD); line(0.12, HD * 2, HW, 0); line(0.12, HD * 2, -HW, 0);
     const circle = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.02, 48), new THREE.MeshBasicMaterial({ color: '#FFFFFF' })); circle.rotation.x = -Math.PI / 2; circle.position.y = 0.02; stage.add(circle);
@@ -364,7 +360,7 @@ const goal = {
         if (Math.abs(ball.position.z) < GZ - 0.2) {
           if (Math.abs(ball.position.x) > HW + 0.1) {
             const t = ball.position.x > 0 ? 0 : 1;
-            score[t]++; pause = 1.6; sfx('win');
+            score[t]++; pause = 1.6; sfx('win'); sfx('cheer'); ctx.cheer(1); ctx.shake(0.35);
             players.forEach((p) => { g.live[p.id] = score[p.team]; p.mood = p.team === t ? 'cheer' : ''; });
             fx.burst(V(ball.position.x, 1.2, ball.position.z), [TEAM[t][1], '#FFFFFF'], 30, { speed: 6, up: 7, size: 0.2 });
             g.call = { text: 'GOAL!  ' + TEAM[t][0], color: TEAM[t][1] };

@@ -1,6 +1,8 @@
 // Last-one-standing games.
 import { THREE, RoundedBoxGeometry, PALETTE, G, m, mat } from './world.js';
-import { V, rnd, pick, dist, camFor, base, reset, ring, walk, fenceDisc, bump, seek, flee, wander, nearest, tap, solid, deck, ringMesh, scenery, glow, shadowDisc } from './kit.js';
+import { V, rnd, pick, dist, camFor, base, reset, ring, walk, fenceDisc, bump, seek, flee, wander, nearest, tap, solid, ringMesh, glow, shadowDisc } from './kit.js';
+import * as Sets from './sets.js';
+import { glowMat, matT } from './world.js';
 
 const RED = new THREE.Color('#FF4F5E'), WHITE = new THREE.Color('#FFFFFF');
 
@@ -10,15 +12,17 @@ const sumo = {
   how: 'Shove everyone else into the sea. The island keeps shrinking. Last one on it wins.',
   create(ctx) {
     const { stage, players, world, sfx } = ctx, R0 = 4.6 + players.length * 0.28;
-    const g = base(ctx, { cam: camFor(R0 + 1) }), anim = scenery(stage, world, R0);
+    const set = Sets.sumo(ctx, R0), g = base(ctx, { cam: camFor(R0 + 1), set }), anim = set.run;
     const rings = [];
     let r = R0;
     while (r > 2.7) {
-      const ri = Math.max(2.4, r - 1.1), mesh = ringMesh(ri, r, 0.7, rings.length % 2 ? '#FFD9A0' : '#FFF4DE');
+      const ri = Math.max(2.4, r - 1.1), mesh = ringMesh(ri, r, 0.7, rings.length % 2 ? '#E9C58C' : '#F8E6BC');
       stage.add(mesh); rings.push({ ri, mesh, state: 0, t: 0, vy: 0, base: mesh.material.color.clone() }); r = ri;
     }
-    stage.add(solid(new THREE.CylinderGeometry(r, r * 0.92, 0.7, 48), '#FF8A5B', -0.35));
-    stage.add(solid(new THREE.CylinderGeometry(r * 0.6, r * 0.5, 3, 24), '#C99A5B', -2.2));
+    stage.add(solid(new THREE.CylinderGeometry(r, r * 0.92, 0.7, 48), '#E8573F', -0.35));
+    const mark = new THREE.Mesh(new THREE.RingGeometry(r * 0.5, r * 0.5 + 0.14, 48).rotateX(-Math.PI / 2), matT('#FFF4DE', 'speckle', 1, 0.8)); mark.position.y = 0.012; stage.add(mark);
+    stage.add(solid(new THREE.CylinderGeometry(R0 * 0.8, R0 * 0.55, 1.2, 40), matT('#B9A59A', 'speckle', 1, 0.9), -1.3));
+    stage.add(solid(new THREE.CylinderGeometry(R0 * 0.5, R0 * 0.62, 3.4, 9), new THREE.MeshStandardMaterial({ color: '#8E7F8A', roughness: 0.9, flatShading: true }), -3.4));
     let cur = R0, next = 5, idx = 0;
     ring(players, R0 * 0.62);
     function bot(p, dt) {
@@ -58,16 +62,16 @@ const beam = {
   how: 'The beams sweep round and get faster. Jump over them. Get hit and you fly into the sea.',
   create(ctx) {
     const { stage, players, world, sfx } = ctx, R = 4.4 + players.length * 0.2;
-    const g = base(ctx, { cam: camFor(R + 1.5) }), anim = scenery(stage, world, R);
-    deck(stage, R, { rings: [[R * 0.72, '#FFE7BA'], [R * 0.42, '#FFF4DE']] });
-    stage.add(solid(new THREE.CylinderGeometry(1.7, 1.9, 0.5, 40), '#6B4A8C', 0.25));
-    stage.add(m('cyl', '#6B4A8C', [0.55, 1.3, 0.55], [0, 0.65, 0]));
-    stage.add(m('sphere', '#FFC83D', [0.5, 0.5, 0.5], [0, 1.45, 0]));
+    const set = Sets.beam(ctx, R), g = base(ctx, { cam: camFor(R + 1.5), set }), anim = set.run;
+    stage.add(solid(new THREE.CylinderGeometry(1.7, 1.9, 0.5, 40), '#59607A', 0.25));
+    stage.add(m('cyl', glowMat('#FFE27A', 2), [0.6, 1.2, 0.6], [0, 1.1, 0]));
+    stage.add(m('cyl', '#3A4158', [0.8, 0.14, 0.8], [0, 1.75, 0]));
+    stage.add(m('cone', '#E8474C', [0.85, 0.7, 0.85], [0, 2.15, 0]));
     const beams = [];
     function addBeam(dir, color, a) {
       const grp = new THREE.Group();
-      grp.add(m('box', color, [0.36, 0.36, R - 1.2], [0, 0.34, (R - 1.2) / 2 + 1.9]));
-      grp.add(m('sphere', '#FFFFFF', [0.3, 0.3, 0.3], [0, 0.34, R + 0.75]));
+      grp.add(m('box', glowMat(color, 1.7), [0.36, 0.36, R - 1.2], [0, 0.34, (R - 1.2) / 2 + 1.9]));
+      grp.add(m('sphere', glowMat('#FFFFFF', 1.5), [0.3, 0.3, 0.3], [0, 0.34, R + 0.75]));
       stage.add(grp); beams.push({ grp, dir, a });
     }
     addBeam(1, '#FF5A5F', 0);
@@ -78,7 +82,7 @@ const beam = {
       for (const b of beams) { b.a += b.dir * w * dt; b.grp.rotation.y = b.a; }
       if (!playing) return;
       g.time += dt;
-      if (beams.length === 1 && g.time > 13) { addBeam(-1, '#4F6BEA', beams[0].a + Math.PI); sfx('warn'); }
+      if (beams.length === 1 && g.time > 13) { addBeam(-1, '#4FA8FF', beams[0].a + Math.PI); sfx('warn'); }
       for (const p of players) {
         if (!p.alive) continue;
         const pa = Math.atan2(p.pos.x, p.pos.z);
@@ -124,8 +128,7 @@ const potato = {
   how: 'Somebody has a bomb. Bump into another player to pass it on. Do not be holding it when it goes off.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, R = 4.6 + players.length * 0.25;
-    const g = base(ctx, { cam: camFor(R + 1) }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, rings: [[R * 0.75, '#FFE0E0'], [R * 0.45, '#FFF4DE']] });
+    const set = Sets.potato(ctx, R), g = base(ctx, { cam: camFor(R + 1), set }), anim = set.run;
     let bombs = [], gap = 0.6;
     function deal() {
       const al = g.alive().sort(() => Math.random() - 0.5), cnt = Math.ceil(al.length / 4);
@@ -188,8 +191,7 @@ const rain = {
   how: 'Coconuts are falling. A shadow shows where each one lands. Keep out of the shadows.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, R = 4.2 + players.length * 0.22;
-    const g = base(ctx, { cam: camFor(R + 1), cap: 50 }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#F7E6B5', rings: [[R * 0.6, '#FFF4DE']] });
+    const set = Sets.rain(ctx, R), g = base(ctx, { cam: camFor(R + 1), cap: 50, set }), anim = set.run;
     const drops = [];
     let next = 0.8;
     ring(players, R * 0.6);
@@ -246,8 +248,7 @@ const pads = {
   how: 'When the lily pads pop up, get on one. One player per pad, and there are never enough. No pad, you are out.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, R = 4.6 + players.length * 0.25;
-    const g = base(ctx, { cam: camFor(R + 1) }), anim = scenery(stage, world, R);
-    deck(stage, R, { fence: true, top: '#BFE8F5', side: '#7FC5DE', rings: [[R * 0.7, '#CDEFF8']] });
+    const set = Sets.pads(ctx, R), g = base(ctx, { cam: camFor(R + 1), set }), anim = set.run;
     let phase = 'roam', pt = 2.5, round = 0, list = [];
     const GREEN = new THREE.Color('#5CC47C');
     function spawn() {
@@ -311,7 +312,7 @@ const colour = {
   create(ctx) {
     const { stage, players, world, sfx } = ctx, n = players.length;
     const GW = n <= 4 ? 6 : n <= 8 ? 8 : 9, GD = n <= 4 ? 5 : n <= 8 ? 6 : 7, C = 1.6;
-    const g = base(ctx, { cam: camFor(GW * C * 0.58 + 1) }), anim = scenery(stage, world, GW * C * 0.55);
+    const set = Sets.colour(ctx, GW * C / 2, GD * C / 2), g = base(ctx, { cam: camFor(GW * C * 0.58 + 1), set }), anim = set.run;
     const geo = new RoundedBoxGeometry(C * 0.94, 0.5, C * 0.94, 2, 0.08), tiles = [];
     for (let i = 0; i < GW; i++) for (let j = 0; j < GD; j++) {
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.6 }));
@@ -330,8 +331,8 @@ const colour = {
       round++; pt = Math.max(1.1, 3.6 - round * 0.35);
       players.forEach((p) => { if (p.bot) { p.ai.n = Math.random() < 0.05 + round * 0.025 ? 1 : 0; p.ai.t = p.ai.r + round * 0.05; p.ai.goal = null; } });
     }
-    shuffle();
     ring(players, Math.min(GW, GD) * C * 0.3);
+    shuffle();
     g.update = (dt, playing) => {
       g.t += dt; anim(g.t);
       for (const t of tiles) {
@@ -376,7 +377,7 @@ const ice = {
   how: 'The ice cracks behind you and falls away. Keep moving, jump the holes, and outlast everyone.',
   create(ctx) {
     const { stage, players, world, sfx, fx } = ctx, n = players.length, S = n <= 4 ? 9 : n <= 8 ? 11 : 13, C = 1.35;
-    const g = base(ctx, { cam: camFor(S * C * 0.56 + 1) }), anim = scenery(stage, world, S * C * 0.55);
+    const set = Sets.ice(ctx, S * C / 2), g = base(ctx, { cam: camFor(S * C * 0.56 + 1), set }), anim = set.run;
     const geo = new RoundedBoxGeometry(C * 0.95, 0.45, C * 0.95, 2, 0.07), tiles = [], CRACK = new THREE.Color('#6FA8D6');
     for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) {
       const base0 = new THREE.Color((i + j) % 2 ? '#E4F5FF' : '#CBE9FB');
@@ -447,8 +448,7 @@ const wobble = {
   how: 'The deck tips toward wherever the crowd stands, and it gets wilder. Stay on. Last one aboard wins.',
   create(ctx) {
     const { stage, players, world } = ctx, R = 4.4 + players.length * 0.22;
-    const g = base(ctx, { cam: camFor(R + 1.5) }), anim = scenery(stage, world, R);
-    const d = deck(stage, R, { top: '#FFE7BA', side: '#F58B2A', rings: [[R * 0.78, '#FFF4DE'], [R * 0.5, '#FFD08A'], [R * 0.22, '#FF8A5B']] });
+    const set = Sets.wobble(ctx, R), g = base(ctx, { cam: camFor(R + 1.5), set }), anim = set.run, d = set.deck;
     let tx = 0, tz = 0, vx = 0, vz = 0;
     ring(players, R * 0.5);
     g.update = (dt, playing) => {
